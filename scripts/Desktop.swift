@@ -1,6 +1,6 @@
 import Cocoa
 import WebKit
-class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate {
+class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
  let root = Bundle.main.bundleURL.deletingLastPathComponent()
  let address = URL(string: "http://127.0.0.1:3147")!
  let window = NSWindow(contentRect: NSRect(x:0,y:0,width:1350,height:860),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
@@ -26,8 +26,25 @@ class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps:true)
     web.navigationDelegate=self
+    web.uiDelegate=self
     web.loadHTMLString("<body style='font:16px system-ui;padding:48px'>Opening Continuum…</body>",baseURL:nil)
     check(0)
+ }
+ func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+    let panel = NSOpenPanel()
+    panel.allowsMultipleSelection = false
+    panel.canChooseDirectories = false
+    panel.beginSheetModal(for: window) { response in
+       completionHandler(response == .OK ? panel.urls : nil)
+    }
+ }
+ func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url, url.scheme == "https" {
+      NSWorkspace.shared.open(url)
+      decisionHandler(.cancel)
+      return
+    }
+    decisionHandler(.allow)
  }
  func check(_ attempt:Int) {
     var request=URLRequest(url:address.appendingPathComponent("health"))

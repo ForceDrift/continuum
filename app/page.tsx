@@ -1,5 +1,12 @@
 "use client";
 import { useEffect, useState, useRef } from "react";
+import {
+  CourseSettings,
+  CoursePrompt,
+  AssignmentCard,
+  AssignmentDetail,
+  type Details,
+} from "../components/academics";
 import { themes, type Theme } from "../lib/themes";
 import { Dropdown } from "../components/ui/select";
 import { AssistantButton } from "../components/ui/moving-border";
@@ -62,6 +69,13 @@ type Item = {
   sample?: boolean;
   source?: string;
   feed?: boolean;
+  calendarCourse?: string;
+  dueTime?: string;
+  weight?: string;
+  rubric?: string;
+  location?: string;
+  assignmentURL?: string;
+  tips?: string;
 };
 type Filter = {
   kind: Kind | "home";
@@ -83,6 +97,9 @@ type State = {
   items: Item[];
   prefs: Prefs;
   connected: boolean;
+  courseSchedule?: { frequency: "daily"; enabled: false };
+  details?: Record<string, Details>;
+  syllabi?: string[];
   sync?: { error?: boolean; time: number; count: number };
   lastRun?: number;
 };
@@ -95,6 +112,75 @@ const icons = {
   school: GraduationCap,
   bets: ChartNoAxesCombined,
 };
+const firstItems = {
+  tasks: {
+    title: "Create your first task",
+    description: "Add something you want to get done today.",
+    action: "Create task",
+    examples: ["Read a paper", "Plan the week", "Draft an outline"],
+  },
+  projects: {
+    title: "Start your first project",
+    description: "Track a project from planning to launch.",
+    action: "Create project",
+    examples: ["Field guide", "Portfolio site", "Campus radio"],
+  },
+  research: {
+    title: "Add your first research item",
+    description: "Save a paper or question and keep your notes with it.",
+    action: "Add research",
+    examples: ["Reading list", "Urban forests", "Field notes"],
+  },
+  talks: {
+    title: "Plan your first talk",
+    description:
+      "Keep your outline, rehearsal notes, and presentation date together.",
+    action: "Add talk",
+    examples: ["Lab update", "Design review", "Guest lecture"],
+  },
+  ideas: {
+    title: "Capture your first idea",
+    description: "Write down a thought you want to revisit.",
+    action: "Add idea",
+    examples: ["Photo essay", "A map of sounds", "Book exchange"],
+  },
+  school: {
+    title: "Add your first deadline",
+    description: "Track assignments and exams alongside your to-dos.",
+    action: "Add deadline",
+    examples: ["Lab report", "Final exam", "Term paper"],
+  },
+  bets: {
+    title: "Set up your first bet",
+    description: "Pick a small practice to repeat daily or weekly.",
+    action: "Create bet",
+    examples: ["Sketch daily", "Write one page", "Learn a chord"],
+  },
+};
+
+function FirstItem({ kind, onCreate }: { kind: Kind; onCreate: () => void }) {
+  const { title, description, action, examples } = firstItems[kind];
+  const Glyph = icons[kind];
+  return (
+    <div className="first-item">
+      <div className="preview-fan" aria-hidden="true">
+        {examples.map((example) => (
+          <div className="preview-sheet" key={example}>
+            <Glyph />
+            <span>{example}</span>
+            <i />
+            <i />
+            <i />
+          </div>
+        ))}
+      </div>
+      <h2>{title}</h2>
+      <p>{description}</p>
+      <Button onClick={onCreate}>{action}</Button>
+    </div>
+  );
+}
+
 const shades = {
   tasks: "slate",
   research: "blue",
@@ -105,12 +191,17 @@ const shades = {
   bets: "sand",
 };
 const groups: { label: string; icon: typeof Home; members: Kind[] }[] = [
+  { label: "Academics", icon: GraduationCap, members: ["school"] },
   {
     label: "Planning",
     icon: CircleCheckBig,
-    members: ["tasks", "projects", "bets"],
+    members: ["tasks", "bets"],
   },
-  { label: "Learning", icon: LibraryBig, members: ["research", "school"] },
+  {
+    label: "Learning",
+    icon: LibraryBig,
+    members: ["research", "projects"],
+  },
   { label: "Creative", icon: Lightbulb, members: ["ideas", "talks"] },
 ];
 const kinds = groups.flatMap((g) => g.members);
@@ -201,7 +292,14 @@ function matches(i: Item, f: Filter) {
       i.kind === f.kind ||
       (f.kind === "tasks" && i.kind === "school")) &&
     (f.priority === "All" || i.priority === f.priority) &&
-    [i.title, i.tag, i.stage || stages[i.kind][0], i.notes, modules[i.kind]]
+    [
+      i.title,
+      i.tag,
+      i.calendarCourse,
+      i.stage || stages[i.kind][0],
+      i.notes,
+      modules[i.kind],
+    ]
       .join(" ")
       .toLowerCase()
       .includes(f.q.toLowerCase()) &&
@@ -228,7 +326,6 @@ export default function Workspace() {
     [error, warn] = useState(""),
     [busy, spin] = useState(false),
     [view, select] = useState(""),
-    [feed, url] = useState(""),
     [name, rename] = useState(""),
     [sub, subtask] = useState(""),
     [loaded, ready] = useState(false);
@@ -322,10 +419,17 @@ export default function Workspace() {
     select("");
     show("");
   }
+  function manageCourses() {
+    show("courses");
+  }
   function open(item = blank(home ? "tasks" : kind)) {
     edit(item);
     subtask("");
-    show("item");
+    show(
+      item.kind === "school" && item.id && state.details?.[item.id]
+        ? "assignment"
+        : "item",
+    );
   }
   function find() {
     search("");
@@ -650,8 +754,31 @@ export default function Workspace() {
       </article>
     );
   }
+  const filtered = status !== "All" || filter.priority !== "All" || !!filter.q;
+  const cards =
+    loaded && home
+      ? widgets
+          .filter((k) => !off.includes(k))
+          .map(widget)
+          .filter(Boolean)
+      : [];
+  const showCoursePrompt = kind === "school" && !state.connected;
+  const emptySection = filtered ? (
+    <div className="empty">
+      No matching items
+      <Button variant="outline" onClick={() => go(kind)}>
+        Clear filters
+      </Button>
+    </div>
+  ) : (
+    <FirstItem kind={home ? "tasks" : kind} onCreate={() => open()} />
+  );
+  const assignment = items.find((i) => i.id === draft.id);
+  const details = state.details?.[draft.id];
   const titles: Record<string, string> = {
     item: draft.id ? "Edit item" : "New item",
+    assignment: assignment?.title || "Assignment",
+    courses: "CourseLink and syllabi",
     settings: "Local settings",
     custom: "Customize workspace",
     search: "Search workspace",
@@ -880,7 +1007,7 @@ export default function Workspace() {
             </Button>
             <Button onClick={() => open()}>
               <Plus />
-              New item
+              {kind === "school" ? "New assignment" : "New item"}
             </Button>
           </div>
           <div className="tabs">
@@ -912,59 +1039,86 @@ export default function Workspace() {
           {!loaded ? (
             <p>Opening your workspace…</p>
           ) : home ? (
-            <div className="gridwrap">
-              {widgets.filter((k) => !off.includes(k)).map(widget)}
-              {off.length === widgets.length && (
-                <Button onClick={() => show("custom")}>Add widgets</Button>
-              )}
-            </div>
-          ) : (
-            <>
-              <div className="filters">
-                <input
-                  placeholder="Filter items…"
-                  value={filter.q}
-                  onChange={(e) => filterBy({ ...filter, q: e.target.value })}
-                />
-                <Dropdown
-                  label="Filter priority"
-                  value={filter.priority}
-                  onChange={(priority) => filterBy({ ...filter, priority })}
-                  options={[
-                    { value: "All", label: "All priorities" },
-                    "High",
-                    "Normal",
-                    "Low",
-                  ]}
-                />
-                <div className="grow" />
-                {kind === "school" && (
-                  <Button variant="outline" onClick={() => show("settings")}>
-                    CourseLink
-                  </Button>
-                )}
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    rename("");
-                    show("save");
-                  }}
-                >
-                  <Bookmark />
-                  Save view
+            cards.length ? (
+              <div className="gridwrap">{cards}</div>
+            ) : off.length === widgets.length ||
+              (!filtered &&
+                items.some((i) => !i.done && off.includes(i.kind))) ? (
+              <div className="empty">
+                <Button variant="outline" onClick={() => show("custom")}>
+                  Show widgets
                 </Button>
               </div>
-              <article className="list">
-                {list.map((i) => row(i))}
-                {!list.length && (
-                  <div className="empty">
-                    No matching items
-                    <Button variant="outline" onClick={() => open()}>
-                      Add item
+            ) : items.length && !filtered ? (
+              <div className="empty">
+                No open items
+                <Button variant="outline" onClick={() => open()}>
+                  Create task
+                </Button>
+              </div>
+            ) : (
+              emptySection
+            )
+          ) : (
+            <>
+              {showCoursePrompt && <CoursePrompt onConnect={manageCourses} />}
+              {(!showCoursePrompt || filtered || list.length > 0) && (
+                <div className="filters">
+                  <input
+                    placeholder="Filter items…"
+                    value={filter.q}
+                    onChange={(e) => filterBy({ ...filter, q: e.target.value })}
+                  />
+                  <Dropdown
+                    label="Filter priority"
+                    value={filter.priority}
+                    onChange={(priority) => filterBy({ ...filter, priority })}
+                    options={[
+                      { value: "All", label: "All priorities" },
+                      "High",
+                      "Normal",
+                      "Low",
+                    ]}
+                  />
+                  <div className="grow" />
+                  {kind === "school" && state.connected && (
+                    <Button variant="outline" onClick={manageCourses}>
+                      {state.sync?.error
+                        ? "Fix CourseLink sync"
+                        : "CourseLink and syllabi"}
                     </Button>
+                  )}
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      rename("");
+                      show("save");
+                    }}
+                  >
+                    <Bookmark />
+                    Save view
+                  </Button>
+                </div>
+              )}
+              {list.length ? (
+                kind === "school" ? (
+                  <div className="assignment-list">
+                    {list.map((i) => (
+                      <AssignmentCard
+                        key={i.id}
+                        item={i}
+                        details={state.details?.[i.id]}
+                        toggle={() => api("save", { id: i.id, done: !i.done })}
+                        open={() => open(i)}
+                      />
+                    ))}
                   </div>
-                )}
-              </article>
+                ) : (
+                  <article className="list">{list.map((i) => row(i))}</article>
+                )
+              ) : showCoursePrompt && !filtered ? null : (
+                emptySection
+              )}
             </>
           )}
         </section>
@@ -994,8 +1148,8 @@ export default function Workspace() {
             {modal === "notifications" && (
               <>
                 {state.connected && state.sync?.error && (
-                  <Button variant="outline" onClick={() => show("settings")}>
-                    CourseLink sync failed · Open settings
+                  <Button variant="outline" onClick={manageCourses}>
+                    CourseLink sync failed · Check connection
                   </Button>
                 )}
                 {due.length > 0 ? (
@@ -1026,6 +1180,37 @@ export default function Workspace() {
                 )}
               </>
             )}
+            {modal === "assignment" &&
+              (assignment && details ? (
+                <AssignmentDetail
+                  item={assignment}
+                  details={details}
+                  edit={() => {
+                    edit(assignment);
+                    show("item");
+                  }}
+                  toggle={async () => {
+                    if (
+                      await api("save", {
+                        id: assignment.id,
+                        done: !assignment.done,
+                      })
+                    )
+                      show("");
+                  }}
+                  check={(index) =>
+                    api("save", {
+                      id: assignment.id,
+                      checks: assignment.checks.map((c, i) =>
+                        i === index ? { ...c, done: !c.done } : c,
+                      ),
+                    })
+                  }
+                  manageCourses={manageCourses}
+                />
+              ) : (
+                <p>This assignment is no longer on the calendar.</p>
+              ))}
             {modal === "item" && (
               <form
                 onSubmit={async (e) => {
@@ -1089,14 +1274,83 @@ export default function Workspace() {
                     />
                   </label>
                   <label>
-                    Tag
+                    {draft.kind === "school" ? "Course name or code" : "Tag"}
                     <input
-                      placeholder="Project or topic"
-                      value={draft.tag}
+                      placeholder={
+                        draft.kind === "school"
+                          ? draft.calendarCourse || "e.g. CIS*1500"
+                          : "Project or topic"
+                      }
+                      value={
+                        draft.feed && draft.tag === "CourseLink"
+                          ? ""
+                          : draft.tag
+                      }
                       onChange={(e) => edit({ ...draft, tag: e.target.value })}
                     />
                   </label>
                 </div>
+                {draft.kind === "school" && (
+                  <details className="academic-fields">
+                    <summary>Grade, rubric and submission details</summary>
+                    <small>
+                      These fields override imported details. Leave blank to use
+                      matched information.
+                    </small>
+                    <label>
+                      Grade weight
+                      <input
+                        placeholder="e.g. 15%"
+                        value={draft.weight || ""}
+                        onChange={(e) =>
+                          edit({ ...draft, weight: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label>
+                      Submission location
+                      <input
+                        placeholder="CourseLink → Dropbox"
+                        value={draft.location || ""}
+                        onChange={(e) =>
+                          edit({ ...draft, location: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label>
+                      Assignment link
+                      <input
+                        type="url"
+                        pattern="https://.*"
+                        placeholder="https://…"
+                        value={draft.assignmentURL || ""}
+                        onChange={(e) =>
+                          edit({ ...draft, assignmentURL: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label>
+                      Rubric or link
+                      <textarea
+                        rows={2}
+                        value={draft.rubric || ""}
+                        onChange={(e) =>
+                          edit({ ...draft, rubric: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label>
+                      Success criteria
+                      <textarea
+                        rows={2}
+                        value={draft.tips || ""}
+                        onChange={(e) =>
+                          edit({ ...draft, tips: e.target.value })
+                        }
+                      />
+                    </label>
+                  </details>
+                )}
                 {["tasks", "bets"].includes(draft.kind) && !draft.source && (
                   <label>
                     Repeat
@@ -1325,6 +1579,24 @@ export default function Workspace() {
                   <kbd>{key}</kbd>
                 </div>
               ))}
+            {modal === "courses" && (
+              <CourseSettings
+                api={api}
+                busy={busy}
+                state={state}
+                assignments={() => go("school")}
+                courses={
+                  Array.from(
+                    new Set(
+                      items
+                        .filter((i) => i.kind === "school")
+                        .map((i) => state.details?.[i.id]?.course)
+                        .filter(Boolean),
+                    ),
+                  ) as string[]
+                }
+              />
+            )}
             {modal === "settings" && (
               <>
                 <h3>Appearance</h3>
@@ -1338,49 +1610,10 @@ export default function Workspace() {
                     onChange={applyTheme}
                   />
                 </label>
-                <h3>CourseLink calendar</h3>
-                <p>
-                  Paste your University of Guelph calendar subscription link. It
-                  stays in local SQLite. Events appear under School deadlines
-                  and in Today when due.
-                </p>
-                <input
-                  type="password"
-                  autoComplete="off"
-                  placeholder="https://courselink.uoguelph.ca/…"
-                  value={feed}
-                  onChange={(e) => url(e.target.value)}
-                />
-                <div className="actions">
-                  <Button
-                    disabled={busy || !feed}
-                    onClick={async () => {
-                      if (await api("feed", { url: feed })) url("");
-                    }}
-                  >
-                    {state.connected ? "Replace feed" : "Connect"}
-                  </Button>
-                  {state.connected && (
-                    <Button
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => api("feed", { url: "" })}
-                    >
-                      Disconnect
-                    </Button>
-                  )}
-                </div>
-                {state.connected && (
-                  <p>
-                    {state.sync?.error
-                      ? "Sync failed. Check the subscription URL."
-                      : state.sync
-                        ? state.sync.count +
-                          " events · " +
-                          new Date(state.sync.time).toLocaleString()
-                        : "Waiting for sync"}
-                  </p>
-                )}
+                <h3>Academics</h3>
+                <Button variant="outline" onClick={manageCourses}>
+                  Manage CourseLink and syllabi
+                </Button>
                 <h3>Local storage</h3>
                 <p>
                   Saved on this Mac in .data/continuum.sqlite. Disconnecting
@@ -1398,14 +1631,14 @@ export default function Workspace() {
                 <h3>Scheduled updates</h3>
                 <p>
                   While the local server runs, it checks daily bets every minute
-                  and refreshes CourseLink every 30 minutes. It checks again on
-                  launch.
+                  and refreshes CourseLink only when you connect or request a
+                  sync.
                 </p>
                 <p>
                   {state.lastRun
                     ? "Last calendar check · " +
                       new Date(state.lastRun).toLocaleString()
-                    : "Waiting for the desktop server"}
+                    : "No calendar check yet"}
                 </p>
                 <Button disabled={busy} onClick={() => api("run")}>
                   <RefreshCw />

@@ -1,7 +1,7 @@
 import next from "next";
 import { createServer } from "node:http";
 import { schedule } from "../lib/cron.mjs";
-import { runJobs, tick } from "../lib/store.mjs";
+import { tick } from "../lib/store.mjs";
 process.env.NEXT_TELEMETRY_DISABLED = "1";
 const hostname = "127.0.0.1",
   port = 3147;
@@ -20,8 +20,5 @@ createServer((req, res) => {
   }
   return handle(req, res);
 }).listen(port, hostname, () => {
-  schedule([
-    { cron: "* * * * *", run: tick },
-    { cron: "*/30 * * * *", run: (catchUp) => runJobs(!catchUp) },
-  ]);
+  schedule([{ cron: "* * * * *", run: tick }]);
 });

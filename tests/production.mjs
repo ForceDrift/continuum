@@ -29,6 +29,20 @@ test(
       ).json();
       const item = value.items.find((i) => i.title === "Example route title");
       assert.ok(item.id);
+      await call("syllabus", {
+        course: "HIST*2000",
+        text: "Essay proposal 10%\nRubric: Thesis and citations",
+      });
+      const courseState = await (
+        await call("save", {
+          kind: "school",
+          title: "Essay proposal",
+          tag: "HIST*2000",
+        })
+      ).json();
+      const assignment = courseState.items.find((i) => i.kind === "school");
+      assert.equal(courseState.details[assignment.id].weight, "10%");
+      assert.match(courseState.details[assignment.id].rubric, /Thesis/);
       await call("prefs", { small: true });
       const state = await (await call("read")).json();
       assert.ok(state.prefs.small);
