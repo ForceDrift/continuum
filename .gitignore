@@ -1,0 +1,14 @@
+node_modules/
+.next/
+.data/
+.pnpm-store/
+*.tsbuildinfo
+.env*
+.DS_Store
+.server.log
+
+# Generated desktop bundle, Next.js declarations and local scratch files
+/Continuum.app/
+/next-env.d.ts
+/useful.txt
+*.bundle

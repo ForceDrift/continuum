@@ -1,0 +1,35 @@
+{
+  "name": "continuum",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3147",
+    "build": "next build --webpack",
+    "start": "node scripts/start.mjs",
+    "mcp": "node scripts/mcp.mjs",
+    "test": "node --test tests/*.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1",
+    "@radix-ui/react-dialog": "^1",
+    "@radix-ui/react-select": "^2.2.6",
+    "@radix-ui/react-slot": "^1",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2",
+    "lucide-react": "0.575.0",
+    "motion": "^12.34.3",
+    "next": "^16",
+    "react": "^19",
+    "react-dom": "^19",
+    "tailwind-merge": "^3",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^25",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "prettier": "^3",
+    "tailwindcss": "^4",
+    "typescript": "^5"
+  }
+}
