@@ -7,6 +7,8 @@ import {
   AssignmentDetail,
   type Details,
 } from "../components/academics";
+import { Breadcrumbs } from "../components/breadcrumbs";
+import { AssignmentPreview } from "../components/assignment-preview";
 import { themes, type Theme } from "../lib/themes";
 import { Dropdown } from "../components/ui/select";
 import { AssistantButton } from "../components/ui/moving-border";
@@ -16,6 +18,7 @@ import {
   Home,
   Bell,
   ChevronDown,
+  ChevronRight,
   ChevronsLeft,
   ChevronsRight,
   CircleDashed,
@@ -99,7 +102,7 @@ type State = {
   connected: boolean;
   courseSchedule?: { frequency: "daily"; enabled: false };
   details?: Record<string, Details>;
-  syllabi?: string[];
+
   sync?: { error?: boolean; time: number; count: number };
   lastRun?: number;
 };
@@ -205,6 +208,13 @@ const groups: { label: string; icon: typeof Home; members: Kind[] }[] = [
   { label: "Creative", icon: Lightbulb, members: ["ideas", "talks"] },
 ];
 const kinds = groups.flatMap((g) => g.members);
+type Place = {
+  label: string;
+  filter: Filter;
+  group?: (typeof groups)[number];
+  view?: string;
+  preview?: boolean;
+};
 const groupOf = (kind: Kind) => groups.find((g) => g.members.includes(kind));
 const layout: Kind[] = [
   "tasks",
@@ -335,6 +345,9 @@ export default function Workspace() {
   const { items, prefs: p } = state,
     { kind, status } = filter,
     home = kind === "home";
+  const [preview, setPreview] = useState(false);
+  const [overview, setOverview] = useState<Place["group"]>();
+  const [forward, setForward] = useState<Place[]>([]);
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const [theme, setTheme] = useState<Theme>("Default");
   const reduced = useReducedMotion();
@@ -414,10 +427,58 @@ export default function Workspace() {
     set({ ...state, prefs });
     api("prefs", prefs);
   }
+  const path: Place[] = [{ label: "Home", filter: start }];
+  const group = overview || (home ? undefined : groupOf(kind));
+  if (group) path.push({ label: group.label, group, filter: start });
+  if (!home)
+    path.push({
+      label: modules[kind],
+      filter: view ? { ...start, kind } : filter,
+    });
+  if (view) path.push({ label: view, filter, view });
+  if (preview)
+    path.push({ label: "Preview week", filter, view, preview: true });
+  function navigate(index: number) {
+    const trail = [...path, ...forward];
+    const next = trail[index];
+    if (!next) return;
+    setForward(trail.slice(index + 1));
+    setOverview(next.group);
+    filterBy(next.filter);
+    select(next.view || "");
+    setPreview(!!next.preview);
+    document.querySelector("main")?.scrollTo(0, 0);
+  }
+  function clearPath() {
+    document.querySelector("main")?.scrollTo(0, 0);
+    setOverview(undefined);
+    setForward([]);
+  }
   function go(next: Filter["kind"], status = "All") {
+    clearPath();
+    setPreview(false);
     filterBy({ ...start, kind: next, status });
     select("");
     show("");
+  }
+  const cardOrigin = useRef<DOMRect | null>(null);
+  function animateCardOpen(event: Event) {
+    const source = cardOrigin.current;
+    cardOrigin.current = null;
+    const dialog = event.target;
+    if (!source || reduced || !(dialog instanceof HTMLElement)) return;
+    const bounds = dialog.getBoundingClientRect();
+    const offsetX =
+      source.left + source.width / 2 - bounds.left - bounds.width / 2;
+    const offsetY =
+      source.top + source.height / 2 - bounds.top - bounds.height / 2;
+    dialog.style.setProperty("--from-x", offsetX + "px");
+    dialog.style.setProperty("--from-y", offsetY + "px");
+    dialog.style.setProperty(
+      "--from-scale",
+      String(Math.max(0.72, Math.min(0.92, source.width / bounds.width))),
+    );
+    dialog.dataset.cardOpen = "true";
   }
   function manageCourses() {
     show("courses");
@@ -452,7 +513,8 @@ export default function Workspace() {
         /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)
       )
         return;
-      if (e.key === "n") open();
+      if (e.key === "n" && !preview) open();
+      if (e.key === "Escape" && !drawer) setPreview(false);
       if (e.key === "?") show("keys");
       if (e.key === "[") toggleSidebar();
       if (e.key === "Escape") setDrawer(false);
@@ -778,7 +840,7 @@ export default function Workspace() {
   const titles: Record<string, string> = {
     item: draft.id ? "Edit item" : "New item",
     assignment: assignment?.title || "Assignment",
-    courses: "CourseLink and syllabi",
+    courses: state.connected ? "Manage connection" : "Connect CourseLink",
     settings: "Local settings",
     custom: "Customize workspace",
     search: "Search workspace",
@@ -823,7 +885,7 @@ export default function Workspace() {
         <nav>
           <button
             title="Home"
-            className={home && !view ? "active" : ""}
+            className={home && !view && !overview ? "active" : ""}
             onClick={() => go("home")}
           >
             <Home />
@@ -847,7 +909,8 @@ export default function Workspace() {
                 <button
                   className={
                     "group-toggle" +
-                    (!expanded && !home && members.includes(kind)
+                    (overview?.label === label ||
+                    (!expanded && !home && members.includes(kind))
                       ? " active"
                       : "")
                   }
@@ -913,6 +976,8 @@ export default function Workspace() {
               title={v.name}
               className={view === v.name ? "active" : ""}
               onClick={() => {
+                clearPath();
+                setPreview(false);
                 filterBy(v);
                 select(v.name);
               }}
@@ -952,12 +1017,18 @@ export default function Workspace() {
               <ChevronsRight />
             </Tool>
           )}
-          <span className="crumb">
-            {view ||
-              (home ? "Home" : groupOf(kind)?.label + " / " + modules[kind])}
-          </span>
+          <Breadcrumbs
+            labels={path.map((place) => place.label)}
+            forward={forward[0]?.label}
+            navigate={navigate}
+            disabled={!!modal || drawer}
+          />
           <div className="grow" />
-          <button className="search" onClick={find}>
+          <button
+            className="search"
+            aria-label="Search workspace"
+            onClick={find}
+          >
             <Search />
             <span>Search workspace</span>
             <kbd>⌘ K</kbd>
@@ -981,147 +1052,218 @@ export default function Workspace() {
             RI
           </button>
         </header>
-        <section key={kind}>
-          <div className="title">
-            <h1>{view || (home ? "Home" : modules[kind])}</h1>
-            <div className="grow" />
-            {view && (
-              <Tool
-                label="Remove saved view"
-                onClick={() => {
-                  prefs({ views: views.filter((v) => v.name !== view) });
-                  go("home");
-                }}
-              >
-                <Trash2 />
-              </Tool>
-            )}
-            <Button
-              className="customize"
-              aria-label="Customize"
-              variant="outline"
-              onClick={() => show("custom")}
-            >
-              <SlidersHorizontal />
-              <span>Customize</span>
-            </Button>
-            <Button onClick={() => open()}>
-              <Plus />
-              {kind === "school" ? "New assignment" : "New item"}
-            </Button>
-          </div>
-          <div className="tabs">
-            <Tabs
-              active={status}
-              tabs={(home
-                ? ["All", "Today", "Upcoming", "Overdue"]
-                : statuses
-              ).map((value) => ({
-                value,
-                title: home && value === "All" ? "Overview" : value,
-              }))}
-              onChange={(s) => {
-                filterBy({ ...filter, status: s });
-                select("");
-              }}
-            />
-            <div className="grow" />
-            <span>
-              <CalendarDays />
-              {loaded &&
-                new Date().toLocaleDateString("en-US", {
-                  weekday: "long",
-                  month: "short",
-                  day: "numeric",
+        {overview ? (
+          <section key={overview.label}>
+            <h1>{overview.label}</h1>
+            <div className="group-overview">
+              {tabs
+                .filter(
+                  (k) => overview.members.includes(k) && !hidden.includes(k),
+                )
+                .map((k) => {
+                  const Glyph = icons[k];
+                  const count = items.filter((i) =>
+                    matches(i, { ...start, kind: k, status: "Open" }),
+                  ).length;
+                  return (
+                    <button key={k} onClick={() => go(k)}>
+                      <Glyph />
+                      <span>{modules[k]}</span>
+                      <small>{count} open</small>
+                      <ChevronRight />
+                    </button>
+                  );
                 })}
-            </span>
-          </div>
-          {!loaded ? (
-            <p>Opening your workspace…</p>
-          ) : home ? (
-            cards.length ? (
-              <div className="gridwrap">{cards}</div>
-            ) : off.length === widgets.length ||
-              (!filtered &&
-                items.some((i) => !i.done && off.includes(i.kind))) ? (
-              <div className="empty">
+              {overview.members.every((k) => hidden.includes(k)) && (
                 <Button variant="outline" onClick={() => show("custom")}>
-                  Show widgets
+                  Customize tabs
                 </Button>
-              </div>
-            ) : items.length && !filtered ? (
-              <div className="empty">
-                No open items
-                <Button variant="outline" onClick={() => open()}>
-                  Create task
+              )}
+            </div>
+          </section>
+        ) : preview && kind === "school" ? (
+          <AssignmentPreview exit={() => setPreview(false)} />
+        ) : (
+          <section key={kind}>
+            <div
+              className={kind === "school" ? "title academic-title" : "title"}
+            >
+              <h1>{view || (home ? "Home" : modules[kind])}</h1>
+              <div className="grow" />
+              {view && (
+                <Tool
+                  label="Remove saved view"
+                  onClick={() => {
+                    prefs({ views: views.filter((v) => v.name !== view) });
+                    go("home");
+                  }}
+                >
+                  <Trash2 />
+                </Tool>
+              )}
+              {kind === "school" && state.connected && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setForward([]);
+                    setPreview(true);
+                  }}
+                >
+                  Preview week
                 </Button>
-              </div>
-            ) : (
-              emptySection
-            )
-          ) : (
-            <>
-              {showCoursePrompt && <CoursePrompt onConnect={manageCourses} />}
-              {(!showCoursePrompt || filtered || list.length > 0) && (
-                <div className="filters">
-                  <input
-                    placeholder="Filter items…"
-                    value={filter.q}
-                    onChange={(e) => filterBy({ ...filter, q: e.target.value })}
-                  />
-                  <Dropdown
-                    label="Filter priority"
-                    value={filter.priority}
-                    onChange={(priority) => filterBy({ ...filter, priority })}
-                    options={[
-                      { value: "All", label: "All priorities" },
-                      "High",
-                      "Normal",
-                      "Low",
-                    ]}
-                  />
-                  <div className="grow" />
-                  {kind === "school" && state.connected && (
-                    <Button variant="outline" onClick={manageCourses}>
-                      {state.sync?.error
-                        ? "Fix CourseLink sync"
-                        : "CourseLink and syllabi"}
-                    </Button>
-                  )}
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      rename("");
-                      show("save");
-                    }}
-                  >
-                    <Bookmark />
-                    Save view
+              )}
+              <Button
+                className="customize"
+                aria-label="Customize"
+                variant="outline"
+                onClick={() => show("custom")}
+              >
+                <SlidersHorizontal />
+                <span>Customize</span>
+              </Button>
+              <Button onClick={() => open()}>
+                <Plus />
+                {kind === "school" ? "New assignment" : "New item"}
+              </Button>
+            </div>
+            <div className="tabs">
+              <Tabs
+                active={status}
+                tabs={(home
+                  ? ["All", "Today", "Upcoming", "Overdue"]
+                  : statuses
+                ).map((value) => ({
+                  value,
+                  title: home && value === "All" ? "Overview" : value,
+                }))}
+                onChange={(s) => {
+                  setForward([]);
+                  filterBy({ ...filter, status: s });
+                  select("");
+                }}
+              />
+              <div className="grow" />
+              <span>
+                <CalendarDays />
+                {loaded &&
+                  new Date().toLocaleDateString("en-US", {
+                    weekday: "long",
+                    month: "short",
+                    day: "numeric",
+                  })}
+              </span>
+            </div>
+            {!loaded ? (
+              <p>Opening your workspace…</p>
+            ) : home ? (
+              cards.length ? (
+                <div className="gridwrap">{cards}</div>
+              ) : off.length === widgets.length ||
+                (!filtered &&
+                  items.some((i) => !i.done && off.includes(i.kind))) ? (
+                <div className="empty">
+                  <Button variant="outline" onClick={() => show("custom")}>
+                    Show widgets
                   </Button>
                 </div>
-              )}
-              {list.length ? (
-                kind === "school" ? (
-                  <div className="assignment-list">
-                    {list.map((i) => (
-                      <AssignmentCard
-                        key={i.id}
-                        item={i}
-                        details={state.details?.[i.id]}
-                        toggle={() => api("save", { id: i.id, done: !i.done })}
-                        open={() => open(i)}
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  <article className="list">{list.map((i) => row(i))}</article>
-                )
-              ) : showCoursePrompt && !filtered ? null : (
+              ) : items.length && !filtered ? (
+                <div className="empty">
+                  No open items
+                  <Button variant="outline" onClick={() => open()}>
+                    Create task
+                  </Button>
+                </div>
+              ) : (
                 emptySection
-              )}
-            </>
-          )}
-        </section>
+              )
+            ) : (
+              <>
+                {showCoursePrompt && (
+                  <CoursePrompt
+                    onPreview={() => {
+                      setForward([]);
+                      setPreview(true);
+                    }}
+                    onConnect={(source) => {
+                      cardOrigin.current =
+                        source
+                          .closest(".course-intro")
+                          ?.getBoundingClientRect() ??
+                        source.getBoundingClientRect();
+                      manageCourses();
+                    }}
+                  />
+                )}
+                {(!showCoursePrompt || filtered || list.length > 0) && (
+                  <div className="filters">
+                    <input
+                      placeholder="Filter items…"
+                      value={filter.q}
+                      onChange={(e) =>
+                        filterBy({ ...filter, q: e.target.value })
+                      }
+                    />
+                    <Dropdown
+                      label="Filter priority"
+                      value={filter.priority}
+                      onChange={(priority) => filterBy({ ...filter, priority })}
+                      options={[
+                        { value: "All", label: "All priorities" },
+                        "High",
+                        "Normal",
+                        "Low",
+                      ]}
+                    />
+                    <div className="grow" />
+                    {kind === "school" && state.connected && (
+                      <Button variant="outline" onClick={manageCourses}>
+                        {state.sync?.error
+                          ? "Fix CourseLink sync"
+                          : "CourseLink"}
+                      </Button>
+                    )}
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        rename("");
+                        show("save");
+                      }}
+                    >
+                      <Bookmark />
+                      Save view
+                    </Button>
+                  </div>
+                )}
+                {list.length ? (
+                  kind === "school" ? (
+                    <div className="assignment-list">
+                      {list.map((i) => (
+                        <AssignmentCard
+                          key={i.id}
+                          item={i}
+                          details={state.details?.[i.id]}
+                          toggle={() =>
+                            api("save", { id: i.id, done: !i.done })
+                          }
+                          open={(source) => {
+                            cardOrigin.current = source.getBoundingClientRect();
+                            open(i);
+                          }}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <article className="list">
+                      {list.map((i) => row(i))}
+                    </article>
+                  )
+                ) : showCoursePrompt && !filtered ? null : (
+                  emptySection
+                )}
+              </>
+            )}
+          </section>
+        )}
       </main>
       {error && !modal && (
         <button className="error toast" onClick={() => api()}>
@@ -1136,7 +1278,11 @@ export default function Workspace() {
       >
         <Dialog.Portal>
           <Dialog.Overlay className="overlay" />
-          <Dialog.Content aria-describedby={undefined} className="modal">
+          <Dialog.Content
+            onOpenAutoFocus={animateCardOpen}
+            aria-describedby={undefined}
+            className="modal"
+          >
             <div className="title">
               <Dialog.Title>{titles[modal]}</Dialog.Title>
               <div className="grow" />
@@ -1206,7 +1352,6 @@ export default function Workspace() {
                       ),
                     })
                   }
-                  manageCourses={manageCourses}
                 />
               ) : (
                 <p>This assignment is no longer on the calendar.</p>
@@ -1274,7 +1419,7 @@ export default function Workspace() {
                     />
                   </label>
                   <label>
-                    {draft.kind === "school" ? "Course name or code" : "Tag"}
+                    {draft.kind === "school" ? "Course" : "Tag"}
                     <input
                       placeholder={
                         draft.kind === "school"
@@ -1542,6 +1687,7 @@ export default function Workspace() {
                       { ...filter, name: name.trim() },
                     ],
                   });
+                  clearPath();
                   select(name.trim());
                   show("");
                 }}
@@ -1568,6 +1714,7 @@ export default function Workspace() {
                 ["⌘ K", "Search"],
                 ["N", "New item"],
                 ["[", "Toggle sidebar"],
+                ["Swipe right / left", "Parent page / forward"],
                 ["1", "Home"],
                 ["2 – 8", "Open workspace tabs"],
                 ["?", "Shortcuts"],
@@ -1585,16 +1732,6 @@ export default function Workspace() {
                 busy={busy}
                 state={state}
                 assignments={() => go("school")}
-                courses={
-                  Array.from(
-                    new Set(
-                      items
-                        .filter((i) => i.kind === "school")
-                        .map((i) => state.details?.[i.id]?.course)
-                        .filter(Boolean),
-                    ),
-                  ) as string[]
-                }
               />
             )}
             {modal === "settings" && (
@@ -1612,7 +1749,7 @@ export default function Workspace() {
                 </label>
                 <h3>Academics</h3>
                 <Button variant="outline" onClick={manageCourses}>
-                  Manage CourseLink and syllabi
+                  Manage CourseLink
                 </Button>
                 <h3>Local storage</h3>
                 <p>

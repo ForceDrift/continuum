@@ -17,16 +17,12 @@ BEGIN:VEVENT
 UID:lab1
 SUMMARY:Lab report - Due
 CATEGORIES:CIS*1500*0101 - Introduction to Programming
-DESCRIPTION:Submit: CourseLink Dropbox\nInstructions: Include the code and test output.
+DESCRIPTION:Submit: CourseLink Dropbox\nInstructions: Include the code and test output.\nWeight: 15%\nRubric: https://example.org/rubric
 URL:https://courselink.uoguelph.ca/d2l/assignment/1
 DTSTART:20300401T150000
 DUE:20300403T235900
 END:VEVENT
 END:VCALENDAR`;
-const syllabus = {
-  course: "CIS 1500",
-  text: "Assessment\nLab report  15%\nRubric: https://example.org/rubric\nExam 50%\nRubric: wrong rubric",
-};
 test("CourseLink sync combines course material, deadlines and local edits", async (t) => {
   let body = feed;
   const requests = t.mock.method(
@@ -42,7 +38,7 @@ test("CourseLink sync combines course material, deadlines and local edits", asyn
     enabled: false,
   });
   assert.equal(requests.mock.callCount(), 0);
-  change("syllabus", syllabus);
+
   await runJobs();
   const first = snapshot();
   assert.equal(first.sync.count, 1);
@@ -53,7 +49,7 @@ test("CourseLink sync combines course material, deadlines and local edits", asyn
   const detail = academicSnapshot(first.items).details[item.id];
   assert.equal(detail.weight, "15%");
   assert.equal(detail.rubricURL, "https://example.org/rubric");
-  assert(!detail.excerpt.includes("wrong rubric"));
+
   assert.match(detail.assignmentURL, /assignment\/1/);
   assert.match(detail.tips, /test output/);
   assert.match(detail.location, /Dropbox/);
@@ -74,26 +70,19 @@ test("CourseLink sync combines course material, deadlines and local edits", asyn
   await runJobs();
   assert(snapshot().sync.error);
   assert.equal(snapshot().items.length, 1);
-  change("removeSyllabus", { course: syllabus.course });
-  assert.equal(academicSnapshot(updated).details[item.id].excerpt, "");
   assert.equal(requests.mock.callCount(), 3);
   change("feed", { url: "" });
   assert.equal(snapshot().courseSchedule, null);
   assert.equal(snapshot().connected, false);
 });
-test("no guessed grades for other courses or ambiguous weights", () => {
+test("no guessed grades for ambiguous weights or unsafe links", () => {
   const [event] = parseCalendar(feed);
   assert.equal(
-    academicDetails(event, [{ ...syllabus, course: "CIS*2500" }]).weight,
+    academicDetails({ ...event, notes: "Weight: 10% or 15%" }).weight,
     "",
   );
   assert.equal(
-    academicDetails(event, [{ ...syllabus, text: "Lab report 10% or 15%" }])
-      .weight,
-    "",
-  );
-  assert.equal(
-    academicDetails({ ...event, calendarURL: "javascript:invalid" }, [])
+    academicDetails({ ...event, notes: "", calendarURL: "javascript:invalid" })
       .assignmentURL,
     "",
   );
@@ -108,9 +97,10 @@ test("preserves assignment links in HTML and reads a separate weight line", () =
       )
       .replace(/URL:.*/, ""),
   );
-  const details = academicDetails(item, [
-    { course: "CIS*1500", text: "Lab report\nWeight: 12.5%\nRubric: Clarity" },
-  ]);
+  const details = academicDetails({
+    ...item,
+    notes: item.notes + "\nWeight: 12.5%\nRubric: Clarity",
+  });
   assert.equal(details.assignmentURL, "https://example.org/submit");
   assert.equal(details.weight, "12.5%");
   assert.match(details.rubric, /Clarity/);

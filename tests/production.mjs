@@ -29,15 +29,13 @@ test(
       ).json();
       const item = value.items.find((i) => i.title === "Example route title");
       assert.ok(item.id);
-      await call("syllabus", {
-        course: "HIST*2000",
-        text: "Essay proposal 10%\nRubric: Thesis and citations",
-      });
       const courseState = await (
         await call("save", {
           kind: "school",
           title: "Essay proposal",
           tag: "HIST*2000",
+          weight: "10%",
+          rubric: "Thesis and citations",
         })
       ).json();
       const assignment = courseState.items.find((i) => i.kind === "school");
