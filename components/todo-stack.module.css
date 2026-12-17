@@ -1,0 +1,241 @@
+nav .shortcut {
+  margin-top: 5px;
+  font-weight: 550;
+  background: color-mix(in srgb, var(--highlight) 9%, var(--canvas));
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+nav .shortcut kbd {
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  line-height: 15px;
+}
+nav .shortcut .mark {
+  color: var(--ink);
+}
+nav .shortcut:hover,
+nav .shortcut[aria-current] {
+  background: var(--selected);
+}
+.mark path {
+  transition: transform 180ms ease;
+}
+.shortcut:is(:hover, :focus-visible) path:first-child {
+  transform: translateY(-2px);
+}
+.shortcut:is(:hover, :focus-visible) path:last-child {
+  transform: translateY(3px);
+}
+.page {
+  max-width: 1090px;
+  container-type: inline-size;
+}
+.toolbar,
+.summary,
+.row,
+.open,
+.tag,
+.empty,
+.day h2 {
+  display: flex;
+  align-items: center;
+}
+.toolbar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 16px 0 10px -7px;
+  gap: 10px;
+}
+.summary,
+.tag,
+.open span,
+.open time,
+.empty,
+.day > button,
+.day time {
+  font-size: 12px;
+  font-weight: 450;
+  color: var(--muted);
+  letter-spacing: normal;
+}
+.summary {
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.summary progress {
+  appearance: none;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  width: 82px;
+  height: 5px;
+  background: var(--line);
+}
+.summary progress::-webkit-progress-bar {
+  background: transparent;
+}
+.summary progress::-webkit-progress-value {
+  background: var(--highlight);
+}
+.summary progress::-moz-progress-bar {
+  background: var(--highlight);
+}
+.days {
+  border-bottom: 1px solid var(--line);
+}
+.day {
+  display: grid;
+  grid-template-columns: minmax(174px, 21%) 1fr 32px;
+  align-items: start;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding: 13px 6px;
+}
+.day h2 {
+  min-height: 38px;
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 4px 8px;
+  font-size: 14px;
+  font-weight: 580;
+  letter-spacing: -0.25px;
+}
+.day h2 span {
+  background: var(--selected);
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  letter-spacing: 0;
+}
+.day[data-today="true"] {
+  box-shadow: inset 3px 0 var(--highlight);
+  background: color-mix(in srgb, var(--highlight) 6%, var(--canvas));
+  padding-left: 12px;
+}
+.day > button {
+  margin-top: 3px;
+}
+.list {
+  min-width: 0;
+}
+.row {
+  gap: 11px;
+  padding: 0 10px;
+  border-radius: 6px;
+}
+.row:hover,
+.row:focus-within,
+.empty:hover {
+  background: var(--hover);
+}
+.row + .row {
+  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+.open {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding-block: 8px;
+  gap: 10px;
+}
+.open strong {
+  margin-right: auto;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.open time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.tag {
+  max-width: 40%;
+  overflow-wrap: anywhere;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--hover);
+}
+.tag[data-bet="true"] {
+  background: color-mix(in srgb, var(--apricot) 16%, var(--canvas));
+  color: var(--ink);
+}
+.tag .mark {
+  width: 12px;
+  height: 12px;
+}
+.empty {
+  min-height: 38px;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: 6px;
+}
+.extra summary {
+  padding: 14px 6px;
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 500;
+}
+.extra[open] {
+  padding-bottom: 14px;
+}
+@container (max-width: 710px) {
+  .day {
+    grid-template-columns: 1fr 32px;
+    gap: 0;
+    padding-block: 8px;
+  }
+  .day > button {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .list {
+    grid-column: 1/-1;
+  }
+  .row,
+  .empty {
+    padding-inline: 3px;
+  }
+  .toolbar {
+    margin-left: 0;
+  }
+}
+@container (max-width: 480px) {
+  .page h1 {
+    width: 100%;
+  }
+  .open {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+  .open strong {
+    width: 100%;
+  }
+  .tag {
+    max-width: 100%;
+  }
+  .row {
+    align-items: start;
+  }
+  .row > button:first-child {
+    margin-top: 10px;
+  }
+  .toolbar > div {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .days {
+    animation: appear 175ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mark path {
+    transition: none;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}

@@ -180,7 +180,7 @@ h4 svg {
 .small h4 {
   display: none;
 }
-.small nav > button:nth-child(2) {
+.small nav > button[aria-keyshortcuts] {
   margin-bottom: 24px;
 }
 main {
@@ -838,8 +838,21 @@ pre {
   .tabs {
     gap: 15px;
   }
-  .tabs > span {
+  .tabs:not(.dated-tabs) > span,
+  .dated-tabs > .grow {
     display: none;
+  }
+  .dated-tabs {
+    flex-wrap: wrap;
+    gap: 0;
+  }
+  .dated-tabs > span {
+    order: -1;
+    flex-basis: 100%;
+    margin-block: 3px;
+  }
+  .dated-tabs .tabstrip {
+    max-width: 100%;
   }
 }
 @media (max-width: 950px) {
@@ -1342,8 +1355,6 @@ pre {
 /* Academics */
 .integration-head,
 .assignment-step,
-.assignment-card,
-.assignment-body,
 .course-link {
   display: flex;
   align-items: center;
@@ -1429,38 +1440,18 @@ pre {
   height: 13px;
   width: 13px;
 }
-.assignment-list {
-  display: grid;
-  gap: 9px;
+.academic-page {
+  max-width: 1100px;
 }
-.assignment-card {
-  padding-left: 18px;
-  gap: 0;
-  transition: background 0.15s;
+.assignment-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
 }
-.assignment-body {
-  flex: 1;
-  min-width: 0;
-  padding: 16px;
-  gap: 20px;
-}
-.assignment-body > span:first-child {
-  flex: 1;
-  min-width: 0;
-}
-.assignment-body strong {
-  font-weight: 550;
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-.assignment-body svg {
-  color: var(--muted);
-}
-.deadline {
-  font-size: 12px;
-  color: var(--muted);
-  min-width: 110px;
-  text-align: right;
+.assignment-toolbar button[aria-pressed="true"] {
+  background: var(--selected);
 }
 .grade {
   background: var(--selected);
@@ -1545,10 +1536,10 @@ pre {
 .course-intro {
   width: min(100%, 340px);
 }
-.course-stack {
+.course-mark {
   display: block;
-  width: 72px;
-  height: 82px;
+  width: 96px;
+  height: 74px;
   stroke-width: 1.25;
   margin-bottom: 23px;
   overflow: visible;
@@ -1580,9 +1571,9 @@ pre {
   padding-inline: 13px;
   box-shadow: 0 1px 3px #0001;
 }
-@keyframes lift-sheet {
+@keyframes lift-mark {
   from {
-    transform: translateY(19px) rotate(16deg);
+    transform: translateY(9px) rotate(5deg);
     opacity: 0;
   }
 }
@@ -1618,20 +1609,14 @@ pre {
     transition: opacity 0.28s;
   }
 
-  .course-lid {
+  .course-depth {
     transform-box: fill-box;
     transform-origin: bottom left;
-    animation: lift-sheet 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+    animation: lift-mark 0.5s cubic-bezier(0.16, 1, 0.3, 1);
     transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1);
   }
-  .course-intro:is(:hover, :focus-within) .course-lid {
-    transform: translateY(-4px) rotate(-5deg);
-  }
-  .assignment-body svg {
-    transition: transform 0.25s ease-out;
-  }
-  .assignment-body:hover svg {
-    transform: translateX(3px);
+  .course-intro:is(:hover, :focus-within) .course-depth {
+    transform: translateY(-4px) rotate(-2deg);
   }
   .spotlight-card [role="checkbox"] svg {
     animation: check-in 0.2s ease-out;
@@ -1652,30 +1637,6 @@ pre {
   .integration-head {
     flex-wrap: wrap;
     gap: 8px;
-  }
-  .assignment-card {
-    padding-left: 12px;
-  }
-  .assignment-body {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 6px;
-    padding: 12px;
-  }
-  .assignment-body > span:first-child {
-    grid-column: 1/-1;
-  }
-  .assignment-body svg {
-    display: none;
-  }
-  .deadline {
-    text-align: left;
-    grid-column: 1;
-    grid-row: 2;
-  }
-  .assignment-body .grade {
-    grid-column: 2;
-    grid-row: 2;
   }
 }
 @media (max-width: 530px) {
@@ -1741,4 +1702,48 @@ pre {
     padding-inline: 10px;
     font-size: 12px;
   }
+}
+.agent-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.agent-fields label {
+  min-width: 0;
+}
+.agent-fields .picker {
+  width: 100%;
+}
+.course-report {
+  margin: 14px 0;
+  border-block: 1px solid var(--line);
+  padding-block: 10px;
+}
+.course-report summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.course-report div {
+  margin-top: 10px;
+}
+.course-report span {
+  overflow-wrap: anywhere;
+}
+.course-pages {
+  padding: 14px;
+  margin-block: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.course-pages h3 {
+  font-size: 14px;
+  font-weight: 550;
+}
+.course-pages .actions {
+  flex-wrap: wrap;
+  margin-block: 12px 6px;
+}
+.course-pages small {
+  display: block;
+  line-height: 1.5;
 }

@@ -1,0 +1,245 @@
+.catalog,
+.jobs {
+  container-type: inline-size;
+}
+.catalog {
+  max-width: 1020px;
+  padding-top: clamp(24px, 6vh, 72px);
+}
+.jobs {
+  max-width: 1160px;
+}
+.heading,
+.identity,
+.connect,
+.toolbar,
+.status :global(.picker) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.heading,
+.toolbar {
+  flex-wrap: wrap;
+}
+.heading {
+  gap: 9px;
+}
+.badge {
+  font-size: 11px;
+  line-height: 19px;
+  padding: 0 7px;
+  font-weight: 500;
+  color: var(--muted);
+  background: var(--hover);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.description {
+  color: var(--muted);
+  margin-top: 6px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 294px), 1fr));
+  margin-top: 36px;
+  gap: 24px;
+}
+.grid .integration {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.logo,
+.initial {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
+.logo {
+  background: white;
+}
+.logo .gmail {
+  width: 26px;
+  height: 22px;
+}
+.identity,
+.identity > div {
+  min-width: 0;
+}
+.identity h2 {
+  font-size: 15px;
+  font-weight: 560;
+  letter-spacing: -0.22px;
+  overflow-wrap: anywhere;
+}
+.identity p,
+.connect {
+  font-size: 12px;
+  margin-top: 3px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.integration > p {
+  margin: 32px 0 21px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+.connect {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.connect button:disabled {
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
+.toolbar {
+  margin: 24px 0 16px;
+}
+.search {
+  flex: 1;
+  min-width: min(100%, 220px);
+  max-width: 370px;
+  position: relative;
+}
+.search svg {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  margin: 0;
+  pointer-events: none;
+}
+.search input[type="search"] {
+  margin: 0;
+  font-size: 13px;
+  padding-left: 34px;
+  height: 35px;
+}
+.toolbar :global(.picker) {
+  font-weight: 450;
+  height: 35px;
+  width: 145px;
+}
+.list {
+  display: grid;
+  gap: 10px;
+}
+.list .application {
+  container-type: normal;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1.2fr) 126px;
+  align-items: center;
+  padding: 19px 20px;
+  gap: 20px;
+  border-radius: 10px;
+  transition: border-color 0.15s;
+}
+.application:hover,
+.application:focus-within {
+  border-color: color-mix(in srgb, var(--ink) 22%, var(--canvas));
+}
+.application dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.application dt {
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 5px;
+}
+.initial {
+  background: var(--hover);
+  font-size: 18px;
+  font-weight: 590;
+}
+.status {
+  --status-color: var(--muted);
+}
+.status[data-status="Applied"] {
+  --status-color: var(--cerulean);
+}
+.status[data-status="Interview"] {
+  --status-color: var(--apricot);
+}
+.status[data-status="Offer"] {
+  --status-color: var(--sea);
+}
+.status[data-status="Rejected"] {
+  --status-color: var(--pink);
+}
+.status :global(.picker) {
+  height: 32px;
+  padding: 0 10px;
+  gap: 7px;
+  font-weight: 500;
+  box-shadow: none;
+}
+.status :global(.picker)::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--status-color);
+  border-radius: 50%;
+}
+.status :global(.picker) span {
+  margin-right: auto;
+}
+@container (max-width:810px) {
+  .list .application {
+    grid-template-columns: minmax(0, 1fr) 126px;
+    gap: 16px;
+  }
+  .application dl {
+    grid-column: 1/-1;
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+  }
+  .status {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+@container (max-width:480px) {
+  .heading :global(.grow) {
+    flex-basis: 100%;
+    height: 0;
+  }
+  .list .application {
+    padding: 14px;
+    gap: 14px 6px;
+    grid-template-columns: minmax(0, 1fr) 113px;
+  }
+  .initial {
+    display: none;
+  }
+  .status :global(.picker) {
+    padding: 0 7px;
+    gap: 5px;
+  }
+  .application dl {
+    font-size: 12px;
+    gap: 6px;
+  }
+  .application dt {
+    font-size: 11px;
+  }
+  .search {
+    max-width: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .list .application {
+    transition: none;
+  }
+}

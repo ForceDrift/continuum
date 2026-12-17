@@ -35,7 +35,7 @@ test("CourseLink sync combines course material, deadlines and local edits", asyn
   });
   assert.deepEqual(snapshot().courseSchedule, {
     frequency: "daily",
-    enabled: false,
+    enabled: true,
   });
   assert.equal(requests.mock.callCount(), 0);
 
@@ -104,4 +104,33 @@ test("preserves assignment links in HTML and reads a separate weight line", () =
   assert.equal(details.assignmentURL, "https://example.org/submit");
   assert.equal(details.weight, "12.5%");
   assert.match(details.rubric, /Clarity/);
+});
+test("calendar labs use start time and honor breaks, moves and cancellations", () => {
+  const labs = parseCalendar(`BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:lab
+SUMMARY:CIS 1300 lab
+DTSTART:20300107T093000
+DTEND:20300107T110000
+RRULE:FREQ=WEEKLY;COUNT=5;BYDAY=MO
+EXDATE:20300114T093000
+END:VEVENT
+BEGIN:VEVENT
+UID:lab
+RECURRENCE-ID:20300121T093000
+STATUS:CANCELLED
+END:VEVENT
+BEGIN:VEVENT
+UID:lab
+SUMMARY:CIS 1300 lab
+RECURRENCE-ID:20300128T093000
+DTSTART:20300129T140000
+END:VEVENT
+END:VCALENDAR`);
+  assert.deepEqual(labs.map((i) => [i.date, i.dueTime]).sort(), [
+    ["2030-01-07", "09:30"],
+    ["2030-01-29", "14:00"],
+    ["2030-02-04", "09:30"],
+  ]);
+  assert.equal(new Set(labs.map((i) => i.uid)).size, 3);
 });

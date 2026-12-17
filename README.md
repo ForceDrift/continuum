@@ -6,7 +6,7 @@
 
 <p align="center">
   A personal dashboard for tasks, projects, habits, and deadlines.<br>
-  Your data stays on your Mac.
+  Stored locally on your Mac. Optional <a href="docs/courselink.md">CourseLink sync</a>.
 </p>
 
 ![Continuum dashboard showing today’s tasks, a daily writing habit, projects, and upcoming deadlines](docs/dashboard.png)

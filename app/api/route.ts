@@ -15,13 +15,42 @@ export async function POST(request: Request) {
     return new Response(null, { status: 403 });
   try {
     const { action, data } = await request.json();
-    if (!["read", "run"].includes(action)) change(action, data);
-    if (["run", "feed"].includes(action)) await runJobs();
+    if (action === "background") {
+      try {
+        change(action, data);
+      } catch {
+        return Response.json(
+          {
+            error:
+              "Could not update the macOS background schedule. Check Login Items in System Settings.",
+          },
+          { status: 400 },
+        );
+      }
+    }
+    // The local Next server stays alive. Poll the SQLite job status through read.
+    else if (["connect", "login", "run", "pages"].includes(action)) {
+      void runJobs(action).catch(() => console.error("CourseLink job failed"));
+    } else if (action !== "read") {
+      change(action, data);
+      if (action === "feed" && data.url) await runJobs();
+      if (action === "agent" && snapshot().bright)
+        void runJobs().catch(() => console.error("CourseLink job failed"));
+    }
     const state = snapshot();
     return Response.json({ ...state, ...academicSnapshot(state.items) });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === "Note changed") {
+      return Response.json(
+        {
+          error:
+            "This file changed elsewhere. Download your draft or reopen the note to see the latest version.",
+        },
+        { status: 409 },
+      );
+    }
     return Response.json(
-      { error: "Check the item or CourseLink subscription URL and try again." },
+      { error: "Check the supplied fields and try again." },
       { status: 400 },
     );
   }

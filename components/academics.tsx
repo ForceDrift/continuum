@@ -1,13 +1,14 @@
 "use client";
 import { useState } from "react";
-import { ArrowUpRight, Check, ChevronRight, RefreshCw } from "lucide-react";
-import { CardSpotlight } from "./ui/card-spotlight";
+import { ArrowUpRight, RefreshCw } from "lucide-react";
+import { campusClock, displayTime } from "../lib/academic-dates.mjs";
+import { Dropdown } from "./ui/select";
 import { Button } from "./ui/button";
 import { day } from "../lib/model.mjs";
 import type { academicDetails } from "../lib/academics.mjs";
 
 export type Details = ReturnType<typeof academicDetails>;
-type Assignment = {
+export type Assignment = {
   title: string;
   id: string;
   date: string;
@@ -15,14 +16,92 @@ type Assignment = {
   done: boolean;
   notes: string;
   feed?: boolean;
+  enriched?: boolean;
+  inferred?: boolean;
+  sourceTitle?: string;
+  section?: string;
+  recurring?: boolean;
   checks: { text: string; done: boolean }[];
 };
-type CourseState = {
+export type CourseState = {
+  canSchedule?: boolean;
+  background?: boolean;
   connected: boolean;
-  courseSchedule?: { frequency: "daily"; enabled: false };
-  sync?: { time: number; count: number; error?: boolean };
+  courseSchedule?: { frequency: "daily"; enabled: boolean };
+  bright?: boolean;
+  pagesEnabled?: boolean;
+  scanningPages?: boolean;
+  analyzingPages?: boolean;
+  timetable?: {
+    course: string;
+    term: string;
+    section: string;
+    labs: string[];
+  }[];
+  syncing?: boolean;
+  agent?: { provider: string; model: string; section: string };
+  sync?: {
+    courses?: {
+      name: string;
+      count: number;
+      documents: number;
+      outline?: boolean;
+      outlineFound?: boolean;
+      section?: string;
+    }[];
+    needsLogin?: boolean;
+    message?: string;
+    warning?: string;
+    time: number;
+    count: number;
+    error?: boolean;
+  };
 };
 type Action = (action: string, data?: unknown) => Promise<boolean>;
+
+function D2LMark({ outlined = false }: { outlined?: boolean }) {
+  return (
+    <>
+      {" "}
+      <path
+        fillRule="evenodd"
+        d="M1 2h13c26 0 26 39 0 39H1zm8 7v25h5c15 0 15-25 0-25z"
+      />
+      <path d="M37 10C39 4 44 1 50 1c8 0 13 4 13 11 0 5-3 9-13 15h14v6H37v-6c13-9 18-12 18-15 0-5-8-6-12 1zM69 2h8v32h18v7H69z" />
+      <path fill={outlined ? undefined : "#7fc241"} d="M37 36h27v5H37z" />
+    </>
+  );
+}
+
+function CourseIllustration() {
+  return (
+    <svg
+      className="course-mark"
+      viewBox="0 0 115 84"
+      stroke="currentColor"
+      strokeLinejoin="round"
+      fill="var(--canvas)"
+      aria-hidden="true"
+    >
+      <g className="course-depth">
+        <g transform="matrix(1 -.28 0 1.08 14 29)">
+          <g transform="translate(-10 7)" opacity=".45">
+            <D2LMark outlined />
+          </g>
+          <path
+            opacity=".56"
+            fill="none"
+            d="M1 2l-10 7M1 41l-10 7M37 33l-10 7M37 41l-10 7M64 41l-10 7M69 2l-10 7M69 41l-10 7M95 41l-10 7M95 34l-10 7M37 10l-10 7"
+          />
+          <g transform="translate(-5 3.5)" opacity=".65">
+            <D2LMark outlined />
+          </g>
+          <D2LMark outlined />
+        </g>
+      </g>
+    </svg>
+  );
+}
 
 function CourseIcon() {
   const [loaded, setLoaded] = useState(false);
@@ -30,12 +109,7 @@ function CourseIcon() {
     <span className="course-logo">
       {!loaded && (
         <svg viewBox="0 0 96 43" role="img" aria-label="D2L" fill="#151515">
-          <path
-            fillRule="evenodd"
-            d="M1 2h13c26 0 26 39 0 39H1zm8 7v25h5c15 0 15-25 0-25z"
-          />
-          <path d="M37 10C39 4 44 1 50 1c8 0 13 4 13 11 0 5-3 9-13 15h14v6H37v-6c13-9 18-12 18-15 0-5-8-6-12 1zM69 2h8v32h18v7H69z" />
-          <path fill="#7fc241" d="M37 36h27v5H37z" />
+          <D2LMark />
         </svg>
       )}
       <img
@@ -64,58 +138,129 @@ function External({
 }
 export function CoursePrompt({
   onConnect,
-  onPreview,
 }: {
   onConnect: (source: HTMLElement) => void;
-  onPreview: () => void;
 }) {
   return (
     <div className="course-prompt">
       <div className="course-intro">
-        <svg
-          className="course-stack"
-          viewBox="0 0 82 94"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.25"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          {[18, 9, 0].map((offset, i) => (
-            <g
-              key={offset}
-              transform={`translate(0 ${offset})`}
-              opacity={0.32 + i * 0.21}
-            >
-              <path d="M6 54v4q0 2 3 3l26 11q4 2 8 0l30-16q3-1 3-4v-3" />
-              <path
-                fill="var(--canvas)"
-                d="M8 52 38 37q4-2 8 0l27 10q6 2 0 5L43 68q-4 2-8 0L8 57q-5-2 0-5Z"
-              />
-            </g>
-          ))}
-          <g className="course-lid" fill="var(--canvas)">
-            <path d="m4 46 2 4q1 2 4 1l31-5q3-.5 5-4L64 9q1-2-2-5L30 14Z" />
-            <path d="M5 44 24 11q1-2 4-2.5L60 3q4-.5 2 3L43 40q-1 2-4 2.5L7 48q-4 .5-2-4Z" />
-          </g>
-        </svg>
+        <CourseIllustration />
         <h2>CourseLink</h2>
         <p>
           Bring your University of Guelph deadlines into one checklist. Open
           assignments, check due dates and track what you’ve finished.
         </p>
-        <p>
-          Connect with your private calendar link, or try a sample week first.
-        </p>
+        <p>Sign in through Brightside or add assignments manually.</p>
         <div className="course-actions">
           <Button onClick={(e) => onConnect(e.currentTarget)}>
             Connect CourseLink
           </Button>
-          <Button variant="outline" onClick={onPreview}>
-            Preview week
-          </Button>
         </div>
       </div>
+    </div>
+  );
+}
+export function CourseAgent({
+  state,
+  api,
+  busy,
+}: {
+  state: CourseState;
+  api: Action;
+  busy: boolean;
+}) {
+  const { agent } = state;
+  const [provider, choose] = useState(agent?.provider || "OpenAI");
+  const [model, setModel] = useState(agent?.model || "");
+  const [key, setKey] = useState("");
+  const [section, setSection] = useState(agent?.section || "");
+  return (
+    <div className="integration">
+      <h3>Course agent</h3>
+      <p>
+        {agent
+          ? agent.provider + " · " + agent.model + " saved. "
+          : "Optional. "}
+        Analyze course outlines and announcements for recurring labs, readings
+        and external deadlines.
+      </p>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (await api("agent", { provider, key, model, section })) setKey("");
+        }}
+      >
+        <div className="agent-fields">
+          <label>
+            Provider
+            <Dropdown
+              label="Provider"
+              options={["OpenAI", "Anthropic", "Gemini", "OpenRouter"]}
+              value={provider}
+              onChange={(v) => {
+                choose(v);
+                setKey("");
+                setModel("");
+              }}
+            />
+          </label>
+          <label>
+            Model ID
+            <input
+              required
+              placeholder="Provider model ID"
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+            />
+          </label>
+        </div>
+        <label>
+          API key
+          <input
+            type="password"
+            required={agent?.provider !== provider}
+            autoComplete="off"
+            placeholder={
+              agent?.provider === provider
+                ? "Leave blank to keep the saved key"
+                : "Paste provider key"
+            }
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+          />
+        </label>
+        <label>
+          Lab sections (optional)
+          <input
+            placeholder="CIS*1300 section 0102"
+            value={section}
+            maxLength={500}
+            onChange={(e) => setSection(e.target.value)}
+          />
+        </label>
+        <small>
+          Saving allows Continuum to send selected course text and section
+          details to this provider on sync. API charges may apply. The key is
+          saved in a private, unencrypted file on this Mac. Check inferred dates
+          against CourseLink.
+        </small>
+        <div className="actions">
+          <Button disabled={busy || state.syncing}>Save agent</Button>
+          {agent && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || state.syncing}
+              onClick={() => {
+                setKey("");
+                api("removeAgent");
+              }}
+            >
+              Remove key
+            </Button>
+          )}
+        </div>
+      </form>
     </div>
   );
 }
@@ -134,7 +279,8 @@ export function CourseSettings({
 }) {
   const [url, setURL] = useState(""),
     [replacing, replace] = useState(false);
-  const { connected, sync } = state;
+  const { connected, sync, bright, syncing } = state;
+  busy = busy || !!syncing;
   return (
     <div className="integration">
       <div className="integration-head">
@@ -144,34 +290,182 @@ export function CourseSettings({
           <small>University of Guelph</small>
         </div>
         <span className="connection">
-          {!connected
-            ? "Not connected"
-            : sync?.error
-              ? "Sync failed"
-              : sync
-                ? "Connected"
-                : "Connecting…"}
+          {syncing
+            ? "Syncing…"
+            : sync?.needsLogin
+              ? "Sign in required"
+              : !connected
+                ? "Not connected"
+                : sync?.error
+                  ? "Sync failed"
+                  : sync
+                    ? "Connected"
+                    : "Connecting…"}
         </span>
       </div>
       <p>
-        Import deadlines when you connect or select Sync now. Checking off an
-        item only updates Continuum.
+        Brightside opens a dedicated browser for Guelph sign-in and MFA. It
+        keeps your session locally and monitors current courses. Checking off
+        work only updates Continuum. Disconnecting stops imports but keeps the
+        Brightside session and downloaded files.
       </p>
-      {connected && state.courseSchedule && <small>Daily sync · Paused</small>}
-      {connected &&
-        sync &&
-        (sync.error ? (
-          <p role="alert">
-            Couldn’t refresh the calendar. Check your subscription link and try
-            again.
-          </p>
-        ) : (
+      {!state.agent && (
+        <small>
+          Add a course agent in Settings to include syllabus-only dates and
+          repeating work.
+        </small>
+      )}
+      {connected && (
+        <p>
+          Daily at 6 AM local time · {bright ? "Brightside" : "Calendar only"} ·
+          {state.background
+            ? "Runs even when Continuum is closed."
+            : "Catches up when you reopen Continuum."}
+        </p>
+      )}
+      {bright && (
+        <section className="course-pages">
+          <h3>Course outlines & WebAdvisor</h3>
           <p>
-            {sync.count} events · Last synced{" "}
+            Sign in to WebAdvisor, select a term and choose{" "}
+            <strong>Use this timetable</strong>. Sign in to CourseLink if
+            prompted.
+          </p>
+          <small>
+            Daily scans reuse a separate local browser. Your agent receives
+            selected course text and matching registered sections and lab times.
+          </small>
+          {!!state.timetable?.length && (
+            <details className="course-report">
+              <summary>
+                {state.timetable.length} registered{" "}
+                {state.timetable.length === 1 ? "section" : "sections"}
+              </summary>
+              {state.timetable.map((row) => (
+                <div key={[row.term, row.course, row.section].join("-")}>
+                  <span>
+                    {row.course} · {row.term} · Section {row.section}
+                  </span>
+                  {row.labs.length > 0 && <small>{row.labs.join(" · ")}</small>}
+                </div>
+              ))}
+            </details>
+          )}
+          <div className="actions">
+            <Button
+              disabled={busy || sync?.needsLogin}
+              onClick={() => api("pages")}
+            >
+              {state.scanningPages
+                ? "Scanning course pages…"
+                : state.analyzingPages
+                  ? "Reading materials…"
+                  : state.pagesEnabled
+                    ? "Update timetable"
+                    : "Scan course pages"}
+            </Button>
+            {state.pagesEnabled && (
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => api("stopPages")}
+              >
+                Stop scans
+              </Button>
+            )}
+          </div>
+          {state.pagesEnabled && (
+            <small>
+              {state.agent
+                ? "Daily course page scans on"
+                : "Save an agent to start daily course page scans."}
+            </small>
+          )}
+        </section>
+      )}
+      {connected && state.canSchedule && (
+        <label className="assignment-step">
+          <input
+            type="checkbox"
+            checked={!!state.background}
+            disabled={busy}
+            onChange={(e) =>
+              api("background", { enabled: e.currentTarget.checked })
+            }
+          />
+          Sync while Continuum is closed
+        </label>
+      )}
+      {busy && (
+        <p role="status">
+          Working… Complete sign-in in the browser if prompted. Initial setup
+          may take a few minutes.
+        </p>
+      )}
+      {sync?.error ? (
+        <p role="alert">
+          {sync.message ||
+            "Calendar refresh failed. Check your subscription URL."}
+        </p>
+      ) : (
+        sync && (
+          <p>
+            {sync.count} events · Last import{" "}
             {new Date(sync.time).toLocaleString()}
           </p>
-        ))}
-      {(!connected || replacing) && (
+        )
+      )}
+      {sync?.warning && <p role="alert">{sync.warning}</p>}
+      {!!sync?.courses?.length && (
+        <details className="course-report">
+          <summary>
+            {sync.courses.length}{" "}
+            {sync.courses.length === 1 ? "course" : "courses"} in the last
+            import
+          </summary>
+          {sync.courses.map((c) => (
+            <div key={c.name}>
+              <span>{c.name}</span>
+              <small>
+                {c.count} {c.count === 1 ? "deadline" : "deadlines"}
+                {state.agent ? " · " + c.documents + " materials analyzed" : ""}
+                {state.pagesEnabled && c.section && " · Section " + c.section}
+                {state.pagesEnabled &&
+                  (c.outline
+                    ? " · Outline analyzed"
+                    : c.outlineFound
+                      ? " · Outline found"
+                      : " · Outline unavailable")}
+              </small>
+            </div>
+          ))}
+        </details>
+      )}
+      {!bright && (
+        <>
+          <p>
+            First use installs Brightside and Chromium locally with Python 3 and
+            Git.{" "}
+            {connected &&
+              "This replaces calendar sync and keeps earlier imports."}
+          </p>
+          <div className="actions">
+            <Button disabled={busy} onClick={() => api("connect")}>
+              Set up and sign in
+            </Button>
+            {!connected && (
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => replace(!replacing)}
+              >
+                Calendar only
+              </Button>
+            )}
+          </div>
+        </>
+      )}
+      {replacing && !bright && (
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -219,16 +513,35 @@ export function CourseSettings({
           </div>
         </form>
       )}
-      {connected && !replacing && (
+      {connected && (!replacing || bright) && (
         <div className="actions">
           <Button onClick={assignments}>View assignments</Button>
           <Button disabled={busy} variant="outline" onClick={() => api("run")}>
             <RefreshCw />
             Sync now
           </Button>
-          <Button variant="ghost" onClick={() => replace(true)}>
-            Replace link
-          </Button>
+          {bright ? (
+            <Button
+              disabled={busy}
+              variant="ghost"
+              onClick={() => api("login")}
+            >
+              Sign in again
+            </Button>
+          ) : (
+            <Button variant="ghost" onClick={() => replace(true)}>
+              Replace link
+            </Button>
+          )}
+          {bright && (
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => api("connect")}
+            >
+              Refresh course list
+            </Button>
+          )}
           <Button
             variant="ghost"
             disabled={busy}
@@ -242,21 +555,24 @@ export function CourseSettings({
   );
 }
 
-function deadline(item: Assignment) {
+export function deadline(
+  item: Pick<Assignment, "date" | "dueTime">,
+  today = campusClock().date,
+) {
   if (!item.date) return "No due date";
   const d =
-    item.date === day()
+    item.date === today
       ? "Today"
-      : item.date === day(1)
+      : item.date === day(1, today + "T12:00")
         ? "Tomorrow"
         : new Date(item.date + "T12:00").toLocaleDateString("en-US", {
             month: "short",
             day: "numeric",
-            ...(item.date.slice(0, 4) !== day().slice(0, 4)
+            ...(item.date.slice(0, 4) !== today.slice(0, 4)
               ? { year: "numeric" }
               : {}),
           });
-  return [d, item.dueTime].filter(Boolean).join(" · ");
+  return [d, displayTime(item.dueTime)].filter(Boolean).join(" · ");
 }
 export function GradeWeight({ weight }: { weight: string }) {
   return (
@@ -264,50 +580,6 @@ export function GradeWeight({ weight }: { weight: string }) {
       {weight}
       <span className="weight-label"> of grade</span>
     </span>
-  );
-}
-export function AssignmentCard({
-  item,
-  details,
-  open,
-  toggle,
-}: {
-  item: Assignment;
-  details?: Details;
-  open: (source: HTMLElement) => void;
-  toggle: () => void;
-}) {
-  return (
-    <CardSpotlight className={"assignment-card" + (item.done ? " done" : "")}>
-      <button
-        role="checkbox"
-        aria-checked={item.done}
-        aria-label={item.title}
-        className="box"
-        onClick={toggle}
-      >
-        {item.done && <Check />}
-      </button>
-      <button
-        className="assignment-body"
-        onClick={(event) => open(event.currentTarget)}
-      >
-        <span>
-          <strong>{item.title}</strong>
-          <small>{details?.course || "Course not set"}</small>
-        </span>
-        {details?.weight && <GradeWeight weight={details.weight} />}
-        <span
-          className={
-            "deadline" +
-            (!item.done && item.date && item.date < day() ? " late" : "")
-          }
-        >
-          {deadline(item)}
-        </span>
-        <ChevronRight />
-      </button>
-    </CardSpotlight>
   );
 }
 export function AssignmentDetail({
@@ -328,6 +600,8 @@ export function AssignmentDetail({
       <small>
         {details.course || "Course not set"} · {deadline(item)}
         {details.weight && " · " + details.weight + " of grade"}
+        {item.section && " · Section " + item.section}
+        {item.sourceTitle && " · " + item.sourceTitle}
       </small>
       {item.notes && (
         <>
@@ -335,7 +609,7 @@ export function AssignmentDetail({
           <p>{item.notes}</p>
         </>
       )}
-      <h3>Where to submit</h3>
+      <h3>Location or submission</h3>
       {details.location && <p>{details.location}</p>}
       {details.assignmentURL ? (
         <External href={details.assignmentURL}>Open assignment</External>

@@ -2,22 +2,40 @@
 import { useEffect, useState, useRef } from "react";
 import {
   CourseSettings,
+  CourseAgent,
+  deadline,
   CoursePrompt,
-  AssignmentCard,
   AssignmentDetail,
   type Details,
+  type CourseState,
 } from "../components/academics";
+import {
+  ApplicationForm,
+  Integrations,
+  JobMQ,
+  sampleApplications,
+} from "../components/job-preview";
+import { NoteEditor } from "../components/note-editor";
+import { NoteCards } from "../components/note-cards";
 import { Breadcrumbs } from "../components/breadcrumbs";
-import { AssignmentPreview } from "../components/assignment-preview";
+import {
+  AssignmentSchedule,
+  WeekPicker,
+} from "../components/assignment-schedule";
+import { academicWeek, campusClock, pastDue } from "../lib/academic-dates.mjs";
 import { themes, type Theme } from "../lib/themes";
 import { Dropdown } from "../components/ui/select";
+import { StackButton, TodoStack } from "../components/todo-stack";
 import { AssistantButton } from "../components/ui/moving-border";
 import { motion, useReducedMotion } from "motion/react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   Home,
+  BriefcaseBusiness,
+  Blocks,
   Bell,
   ChevronDown,
+  ListFilter,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
@@ -54,14 +72,26 @@ import {
 } from "lucide-react";
 import { Tabs } from "../components/ui/tabs";
 import { Button } from "../components/ui/button";
-import { day, modules, datesForWeek, stages } from "../lib/model.mjs";
+import {
+  day,
+  modules,
+  datesForWeek,
+  stages,
+  hasNotebook,
+} from "../lib/model.mjs";
 type Kind = keyof typeof modules;
+const tabNames = { ...modules, integrations: "Integrations", jobmq: "JobMQ" };
+type Tab = keyof typeof tabNames;
+function isPreview(tab: Tab | "home") {
+  return tab === "integrations" || tab === "jobmq";
+}
 type Item = {
   id: string;
   kind: Kind;
   stage?: string;
   title: string;
   notes: string;
+  noteFile?: string;
   date: string;
   tag: string;
   done: boolean;
@@ -72,6 +102,7 @@ type Item = {
   sample?: boolean;
   source?: string;
   feed?: boolean;
+  brightSource?: string;
   calendarCourse?: string;
   dueTime?: string;
   weight?: string;
@@ -81,7 +112,7 @@ type Item = {
   tips?: string;
 };
 type Filter = {
-  kind: Kind | "home";
+  kind: Tab | "home";
   status: string;
   priority: string;
   q: string;
@@ -89,21 +120,17 @@ type Filter = {
 type View = Filter & { name: string };
 type Prefs = {
   small?: boolean;
-  tabs?: Kind[];
-  hidden?: Kind[];
+  tabs?: Tab[];
+  hidden?: Tab[];
   widgets?: Kind[];
   off?: Kind[];
   sizes?: Partial<Record<Kind, number[]>>;
   views?: View[];
 };
-type State = {
+type State = CourseState & {
   items: Item[];
   prefs: Prefs;
-  connected: boolean;
-  courseSchedule?: { frequency: "daily"; enabled: false };
   details?: Record<string, Details>;
-
-  sync?: { error?: boolean; time: number; count: number };
   lastRun?: number;
 };
 const icons = {
@@ -114,6 +141,8 @@ const icons = {
   ideas: Lightbulb,
   school: GraduationCap,
   bets: ChartNoAxesCombined,
+  integrations: Blocks,
+  jobmq: BriefcaseBusiness,
 };
 const firstItems = {
   tasks: {
@@ -193,7 +222,7 @@ const shades = {
   school: "blue",
   bets: "sand",
 };
-const groups: { label: string; icon: typeof Home; members: Kind[] }[] = [
+const groups: { label: string; icon: typeof Home; members: Tab[] }[] = [
   { label: "Academics", icon: GraduationCap, members: ["school"] },
   {
     label: "Planning",
@@ -205,7 +234,11 @@ const groups: { label: string; icon: typeof Home; members: Kind[] }[] = [
     icon: LibraryBig,
     members: ["research", "projects"],
   },
-  { label: "Creative", icon: Lightbulb, members: ["ideas", "talks"] },
+  {
+    label: "Creative",
+    icon: Lightbulb,
+    members: ["ideas", "talks"],
+  },
 ];
 const kinds = groups.flatMap((g) => g.members);
 type Place = {
@@ -213,9 +246,9 @@ type Place = {
   filter: Filter;
   group?: (typeof groups)[number];
   view?: string;
-  preview?: boolean;
+  week?: string;
 };
-const groupOf = (kind: Kind) => groups.find((g) => g.members.includes(kind));
+const groupOf = (kind: Tab) => groups.find((g) => g.members.includes(kind));
 const layout: Kind[] = [
   "tasks",
   "bets",
@@ -240,20 +273,6 @@ const blank = (kind: Kind): Item => ({
   checks: [],
   history: [],
 });
-function dateText(date: string) {
-  if (!date) return "";
-  return date === day()
-    ? "Today"
-    : date === day(1)
-      ? "Tomorrow"
-      : new Date(date + "T12:00").toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-          ...(date.slice(0, 4) !== day().slice(0, 4)
-            ? { year: "numeric" as const }
-            : {}),
-        });
-}
 function Icon({ kind }: { kind: Kind }) {
   const I = icons[kind];
   return (
@@ -296,7 +315,8 @@ function move<T>(a: T[], from: T, to: T) {
   copy.splice(a.indexOf(to), 0, from);
   return copy;
 }
-function matches(i: Item, f: Filter) {
+function matches(i: Item, f: Filter, clock = campusClock()) {
+  const today = i.kind === "school" ? clock.date : day();
   return (
     (f.kind === "home" ||
       i.kind === f.kind ||
@@ -314,13 +334,17 @@ function matches(i: Item, f: Filter) {
       .toLowerCase()
       .includes(f.q.toLowerCase()) &&
     (f.status === "All" ||
+      f.status === "Week" ||
       (f.status === "Completed"
         ? i.done
         : !i.done &&
           (f.status === "Open" ||
-            (f.status === "Today" && i.date === day()) ||
-            (f.status === "Upcoming" && i.date > day()) ||
-            (f.status === "Overdue" && !!i.date && i.date < day()))))
+            (f.status === "Today" && i.date === today) ||
+            (f.status === "Upcoming" && i.date > today) ||
+            (f.status === "Overdue" &&
+              (i.kind === "school"
+                ? pastDue(i, clock)
+                : !!i.date && i.date < today)))))
   );
 }
 export default function Workspace() {
@@ -345,7 +369,18 @@ export default function Workspace() {
   const { items, prefs: p } = state,
     { kind, status } = filter,
     home = kind === "home";
-  const [preview, setPreview] = useState(false);
+  const [jobs, setJobs] = useState(sampleApplications);
+  const preview = isPreview(kind);
+  const [weekDate, setWeekDate] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
+  const clock = campusClock();
+  const stack = kind === "tasks" && status === "Stack";
+  const weekToday = stack ? day() : clock.date;
+  const week = academicWeek(weekDate || weekToday);
+  const weekly = kind === "school" && status === "Week";
+  function changeWeek(date: string) {
+    setWeekDate(academicWeek(weekToday).includes(date) ? "" : date);
+  }
   const [overview, setOverview] = useState<Place["group"]>();
   const [forward, setForward] = useState<Place[]>([]);
   const [collapsed, setCollapsed] = useState<string[]>([]);
@@ -365,13 +400,15 @@ export default function Workspace() {
     } catch {}
   }
   useEffect(() => {
-    if (kind === "home") return;
+    if (kind === "home" || stack) return;
     setCollapsed((current) =>
       current.filter((label) => label !== groupOf(kind)?.label),
     );
-  }, [kind]);
+  }, [kind, stack]);
+  // Include new pages when loading an older saved tab order.
+  const orderedTabs = [...new Set([...(p.tabs || []), ...kinds])];
   const tabs = groups.flatMap((group) =>
-      (p.tabs || kinds).filter((tab) => group.members.includes(tab)),
+      orderedTabs.filter((tab) => group.members.includes(tab)),
     ),
     widgets = p.widgets || layout,
     views = p.views || [],
@@ -408,11 +445,14 @@ export default function Workspace() {
     }
   }
   useEffect(() => {
-    api();
+    if (!pending.current) api();
     navigator.serviceWorker?.register("/sw.js").catch(() => {});
-    const timer = setInterval(() => {
-      if (!document.hidden && !pending.current) api();
-    }, 30000);
+    const timer = setInterval(
+      () => {
+        if (!document.hidden && !pending.current) api();
+      },
+      state.syncing ? 3000 : 30000,
+    );
     const focus = () => {
       if (!pending.current) api();
     };
@@ -421,23 +461,25 @@ export default function Workspace() {
       clearInterval(timer);
       window.removeEventListener("focus", focus);
     };
-  }, []);
+  }, [state.syncing]);
   function prefs(change: Prefs) {
     const prefs = { ...p, ...change };
     set({ ...state, prefs });
     api("prefs", prefs);
   }
   const path: Place[] = [{ label: "Home", filter: start }];
-  const group = overview || (home ? undefined : groupOf(kind));
+  const group = overview || (home || stack ? undefined : groupOf(kind));
   if (group) path.push({ label: group.label, group, filter: start });
   if (!home)
     path.push({
-      label: modules[kind],
-      filter: view ? { ...start, kind } : filter,
+      label: stack ? "To-do stack" : tabNames[kind],
+      filter:
+        view && !stack
+          ? { ...start, kind, status: kind === "school" ? "Week" : "All" }
+          : filter,
+      week: weekDate,
     });
-  if (view) path.push({ label: view, filter, view });
-  if (preview)
-    path.push({ label: "Preview week", filter, view, preview: true });
+  if (view) path.push({ label: view, filter, view, week: weekDate });
   function navigate(index: number) {
     const trail = [...path, ...forward];
     const next = trail[index];
@@ -446,17 +488,23 @@ export default function Workspace() {
     setOverview(next.group);
     filterBy(next.filter);
     select(next.view || "");
-    setPreview(!!next.preview);
+    setWeekDate(next.week || "");
+    setShowFilters(false);
     document.querySelector("main")?.scrollTo(0, 0);
   }
   function clearPath() {
     document.querySelector("main")?.scrollTo(0, 0);
     setOverview(undefined);
+    setWeekDate("");
+    setShowFilters(false);
     setForward([]);
   }
-  function go(next: Filter["kind"], status = "All") {
+  function go(
+    next: Filter["kind"],
+    status = next === "school" ? "Week" : "All",
+  ) {
     clearPath();
-    setPreview(false);
+
     filterBy({ ...start, kind: next, status });
     select("");
     show("");
@@ -483,7 +531,31 @@ export default function Workspace() {
   function manageCourses() {
     show("courses");
   }
-  function open(item = blank(home ? "tasks" : kind)) {
+  function editDetails(item: Item) {
+    edit(item);
+    subtask("");
+    show("item");
+  }
+  function open(item = blank(home || preview ? "tasks" : kind)) {
+    if (item.id && hasNotebook(item.kind)) {
+      edit(item);
+      warn("");
+      show("note");
+      return;
+    }
+    if (
+      stack &&
+      !item.id &&
+      item.kind === "tasks" &&
+      item.date === weekToday &&
+      !week.includes(weekToday)
+    )
+      item = { ...item, date: week[0] };
+    if (item.kind === "school" && !item.id && !item.date)
+      item = {
+        ...item,
+        date: weekly && !week.includes(clock.date) ? week[0] : clock.date,
+      };
     edit(item);
     subtask("");
     show(
@@ -498,6 +570,7 @@ export default function Workspace() {
   }
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (modal === "note") return;
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
         find();
@@ -513,14 +586,24 @@ export default function Workspace() {
         /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)
       )
         return;
-      if (e.key === "n" && !preview) open();
-      if (e.key === "Escape" && !drawer) setPreview(false);
+      if (e.key === "n") {
+        if (kind === "jobmq") show("job");
+        else if (!preview) open();
+      }
+      if (e.key === "\\") {
+        e.preventDefault();
+        setDrawer(false);
+        go("tasks", "Stack");
+      }
+
       if (e.key === "?") show("keys");
       if (e.key === "[") toggleSidebar();
       if (e.key === "Escape") setDrawer(false);
       if (e.key === "1") go("home");
-      if (/^[2-8]$/.test(e.key)) {
-        const tab = tabs.filter((k) => !hidden.includes(k))[Number(e.key) - 2];
+      if (/^[02-9]$/.test(e.key)) {
+        const tab = tabs.filter((k) => !hidden.includes(k))[
+          (e.key === "0" ? 10 : Number(e.key)) - 2
+        ];
         if (tab) go(tab);
       }
     };
@@ -528,18 +611,25 @@ export default function Workspace() {
     return () => window.removeEventListener("keydown", handler);
   });
   const list = items
-    .filter((i) => matches(i, filter))
+    .filter(
+      (i) => matches(i, filter, clock) && (!weekly || week.includes(i.date)),
+    )
     .sort(
       (a, b) =>
-        Number(a.done) - Number(b.done) ||
+        (kind === "school" ? 0 : Number(a.done) - Number(b.done)) ||
         (a.date || "z").localeCompare(b.date || "z") ||
+        (a.dueTime || "z").localeCompare(b.dueTime || "z") ||
         Number(b.priority === "High") - Number(a.priority === "High"),
     );
   const due =
     modal === "notifications"
       ? items
           .filter(
-            (i) => !i.done && i.kind !== "bets" && i.date && i.date <= day(),
+            (i) =>
+              !i.done &&
+              i.kind !== "bets" &&
+              i.date &&
+              i.date <= (i.kind === "school" ? clock.date : day()),
           )
           .sort((a, b) => a.date.localeCompare(b.date))
       : [];
@@ -547,7 +637,9 @@ export default function Workspace() {
     (i) => ["tasks", "school"].includes(i.kind) && !i.done,
   ).length;
   const todays = items.filter(
-    (i) => ["tasks", "school"].includes(i.kind) && i.date === day(),
+    (i) =>
+      ["tasks", "school"].includes(i.kind) &&
+      i.date === (i.kind === "school" ? clock.date : day()),
   );
   const done = todays.filter((i) => i.done).length;
   const [mobile, setMobile] = useState(false);
@@ -637,10 +729,21 @@ export default function Workspace() {
             {i.tag}
           </span>
         )}
-        {i.date && !bet && (
-          <span className={"date " + (!i.done && i.date < day() ? "late" : "")}>
+        {!bet && (i.date || kind === "tasks") && (
+          <span
+            className={
+              "date " +
+              ((
+                i.kind === "school"
+                  ? pastDue(i, clock)
+                  : !i.done && i.date && i.date < day()
+              )
+                ? "late"
+                : "")
+            }
+          >
             <CalendarDays />
-            {dateText(i.date)}
+            {deadline(i, i.kind === "school" ? clock.date : day())}
           </span>
         )}
         {!home && !global && !task && (
@@ -701,13 +804,17 @@ export default function Workspace() {
       all = list.filter(
         (i) =>
           i.kind === k ||
-          (k === "tasks" && i.kind === "school" && !!i.date && i.date <= day()),
+          (k === "tasks" &&
+            i.kind === "school" &&
+            !!i.date &&
+            i.date <= clock.date),
       ),
       data = all.filter(
         (i) =>
           status === "Completed" ||
           !i.done ||
-          (k === "tasks" && i.date === day()),
+          (k === "tasks" &&
+            i.date === (i.kind === "school" ? clock.date : day())),
       );
     if (!data.length) return null;
     return (
@@ -734,11 +841,11 @@ export default function Workspace() {
           </span>
 
           <button className="heading" onClick={() => go(k)}>
-            {modules[k]}
+            {tabNames[k]}
           </button>
           <span className="count">{data.filter((i) => !i.done).length}</span>
           <div className="grow" />
-          <Tool label={"Add to " + modules[k]} onClick={() => open(blank(k))}>
+          <Tool label={"Add to " + tabNames[k]} onClick={() => open(blank(k))}>
             <Plus />
           </Tool>
           <Tool label="View all" onClick={() => go(k)}>
@@ -816,7 +923,8 @@ export default function Workspace() {
       </article>
     );
   }
-  const filtered = status !== "All" || filter.priority !== "All" || !!filter.q;
+  const activeFilters = filter.priority !== "All" || !!filter.q;
+  const filtered = (status !== "All" && !weekly) || activeFilters;
   const cards =
     loaded && home
       ? widgets
@@ -824,7 +932,10 @@ export default function Workspace() {
           .map(widget)
           .filter(Boolean)
       : [];
-  const showCoursePrompt = kind === "school" && !state.connected;
+  const showCoursePrompt =
+    kind === "school" &&
+    !state.connected &&
+    !items.some((i) => i.kind === "school");
   const emptySection = filtered ? (
     <div className="empty">
       No matching items
@@ -833,11 +944,15 @@ export default function Workspace() {
       </Button>
     </div>
   ) : (
-    <FirstItem kind={home ? "tasks" : kind} onCreate={() => open()} />
+    <FirstItem
+      kind={home || preview ? "tasks" : kind}
+      onCreate={() => open()}
+    />
   );
   const assignment = items.find((i) => i.id === draft.id);
   const details = state.details?.[draft.id];
   const titles: Record<string, string> = {
+    job: "Add application",
     item: draft.id ? "Edit item" : "New item",
     assignment: assignment?.title || "Assignment",
     courses: state.connected ? "Manage connection" : "Connect CourseLink",
@@ -892,6 +1007,11 @@ export default function Workspace() {
             <span>Home</span>
           </button>
           <AssistantButton onClick={() => show("assistant")} />
+          <StackButton
+            active={stack && !view}
+            small={!!small}
+            onClick={() => go("tasks", "Stack")}
+          />
           <h4>
             Workspace
             <Tool label="Customize tabs" onClick={() => show("custom")}>
@@ -910,7 +1030,7 @@ export default function Workspace() {
                   className={
                     "group-toggle" +
                     (overview?.label === label ||
-                    (!expanded && !home && members.includes(kind))
+                    (!expanded && !home && !stack && members.includes(kind))
                       ? " active"
                       : "")
                   }
@@ -945,12 +1065,15 @@ export default function Workspace() {
                   {children.map((k) => (
                     <button
                       key={k}
-                      title={modules[k]}
-                      aria-current={kind === k && !view ? "page" : undefined}
-                      className={kind === k && !view ? "active" : ""}
+                      title={tabNames[k]}
+                      aria-current={
+                        kind === k && !view && !stack ? "page" : undefined
+                      }
+                      className={kind === k && !view && !stack ? "active" : ""}
                       onClick={() => go(k)}
                     >
-                      <span>{modules[k]}</span>
+                      <span>{tabNames[k]}</span>
+                      {k === "integrations" && <em>Preview</em>}
                       {k === "tasks" && openTasks > 0 && <em>{openTasks}</em>}
                     </button>
                   ))}
@@ -961,6 +1084,7 @@ export default function Workspace() {
           <h4>
             Saved views
             <Tool
+              disabled={preview}
               label="Save current view"
               onClick={() => {
                 rename("");
@@ -977,7 +1101,7 @@ export default function Workspace() {
               className={view === v.name ? "active" : ""}
               onClick={() => {
                 clearPath();
-                setPreview(false);
+
                 filterBy(v);
                 select(v.name);
               }}
@@ -986,7 +1110,7 @@ export default function Workspace() {
               <span>{v.name}</span>
             </button>
           ))}
-          {!views.length && (
+          {!views.length && !preview && (
             <button
               title="Save view"
               onClick={() => {
@@ -1052,7 +1176,39 @@ export default function Workspace() {
             RI
           </button>
         </header>
-        {overview ? (
+        {kind === "integrations" ? (
+          <Integrations />
+        ) : kind === "jobmq" ? (
+          <JobMQ
+            key={jobs.length}
+            jobs={jobs}
+            update={setJobs}
+            add={() => show("job")}
+            integrations={() => go("integrations")}
+          />
+        ) : stack ? (
+          <TodoStack
+            items={items}
+            today={weekToday}
+            week={week}
+            clock={clock}
+            changeWeek={changeWeek}
+            create={(date) => open({ ...blank("tasks"), date })}
+            addBet={() =>
+              open({
+                ...blank("bets"),
+                date: week.includes(weekToday) ? weekToday : week[0],
+              })
+            }
+            open={open}
+            toggle={(item, date) =>
+              item.kind === "bets"
+                ? api("completeBet", { id: item.id, date })
+                : api("save", { id: item.id, done: !item.done })
+            }
+            busy={busy}
+          />
+        ) : overview ? (
           <section key={overview.label}>
             <h1>{overview.label}</h1>
             <div className="group-overview">
@@ -1068,8 +1224,10 @@ export default function Workspace() {
                   return (
                     <button key={k} onClick={() => go(k)}>
                       <Glyph />
-                      <span>{modules[k]}</span>
-                      <small>{count} open</small>
+                      <span>{tabNames[k]}</span>
+                      <small>
+                        {isPreview(k) ? "Preview" : count + " open"}
+                      </small>
                       <ChevronRight />
                     </button>
                   );
@@ -1081,14 +1239,15 @@ export default function Workspace() {
               )}
             </div>
           </section>
-        ) : preview && kind === "school" ? (
-          <AssignmentPreview exit={() => setPreview(false)} />
         ) : (
-          <section key={kind}>
+          <section
+            key={kind}
+            className={kind === "school" ? "academic-page" : undefined}
+          >
             <div
               className={kind === "school" ? "title academic-title" : "title"}
             >
-              <h1>{view || (home ? "Home" : modules[kind])}</h1>
+              <h1>{view || (home ? "Home" : tabNames[kind])}</h1>
               <div className="grow" />
               {view && (
                 <Tool
@@ -1101,15 +1260,17 @@ export default function Workspace() {
                   <Trash2 />
                 </Tool>
               )}
-              {kind === "school" && state.connected && (
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setForward([]);
-                    setPreview(true);
-                  }}
-                >
-                  Preview week
+              {kind === "school" && !showCoursePrompt && (
+                <Button variant="outline" onClick={manageCourses}>
+                  {state.syncing
+                    ? "Syncing…"
+                    : state.sync?.warning
+                      ? "Review sync"
+                      : state.sync?.error
+                        ? "Fix CourseLink sync"
+                        : state.connected
+                          ? "CourseLink"
+                          : "Connect CourseLink"}
                 </Button>
               )}
               <Button
@@ -1123,21 +1284,34 @@ export default function Workspace() {
               </Button>
               <Button onClick={() => open()}>
                 <Plus />
-                {kind === "school" ? "New assignment" : "New item"}
+                {kind === "school"
+                  ? "New assignment"
+                  : !home && hasNotebook(kind)
+                    ? firstItems[kind].action
+                    : "New item"}
               </Button>
             </div>
-            <div className="tabs">
+            <div
+              className={
+                kind === "tasks" || kind === "school"
+                  ? "tabs dated-tabs"
+                  : "tabs"
+              }
+            >
               <Tabs
                 active={status}
                 tabs={(home
                   ? ["All", "Today", "Upcoming", "Overdue"]
-                  : statuses
+                  : kind === "school"
+                    ? ["Week", ...statuses]
+                    : statuses
                 ).map((value) => ({
                   value,
                   title: home && value === "All" ? "Overview" : value,
                 }))}
                 onChange={(s) => {
                   setForward([]);
+                  if (s === "Week") setWeekDate("");
                   filterBy({ ...filter, status: s });
                   select("");
                 }}
@@ -1146,7 +1320,10 @@ export default function Workspace() {
               <span>
                 <CalendarDays />
                 {loaded &&
-                  new Date().toLocaleDateString("en-US", {
+                  (kind === "school"
+                    ? new Date(clock.date + "T12:00")
+                    : new Date()
+                  ).toLocaleDateString("en-US", {
                     weekday: "long",
                     month: "short",
                     day: "numeric",
@@ -1180,10 +1357,6 @@ export default function Workspace() {
               <>
                 {showCoursePrompt && (
                   <CoursePrompt
-                    onPreview={() => {
-                      setForward([]);
-                      setPreview(true);
-                    }}
                     onConnect={(source) => {
                       cardOrigin.current =
                         source
@@ -1194,7 +1367,32 @@ export default function Workspace() {
                     }}
                   />
                 )}
-                {(!showCoursePrompt || filtered || list.length > 0) && (
+                {kind === "school" && !showCoursePrompt && (
+                  <div className="assignment-toolbar">
+                    {weekly && (
+                      <WeekPicker
+                        week={week}
+                        current={week.includes(clock.date)}
+                        change={changeWeek}
+                      />
+                    )}
+                    <div className="grow" />
+                    <Button
+                      variant="ghost"
+                      aria-pressed={showFilters || activeFilters}
+                      onClick={() => {
+                        if (activeFilters)
+                          filterBy({ ...filter, q: "", priority: "All" });
+                        setShowFilters(activeFilters ? false : !showFilters);
+                      }}
+                    >
+                      <ListFilter />
+                      {activeFilters ? "Clear filters" : "Filter"}
+                    </Button>
+                  </div>
+                )}
+                {(kind !== "school" ||
+                  (!showCoursePrompt && (showFilters || activeFilters))) && (
                   <div className="filters">
                     <input
                       placeholder="Filter items…"
@@ -1215,13 +1413,6 @@ export default function Workspace() {
                       ]}
                     />
                     <div className="grow" />
-                    {kind === "school" && state.connected && (
-                      <Button variant="outline" onClick={manageCourses}>
-                        {state.sync?.error
-                          ? "Fix CourseLink sync"
-                          : "CourseLink"}
-                      </Button>
-                    )}
                     <Button
                       variant="outline"
                       onClick={() => {
@@ -1236,28 +1427,46 @@ export default function Workspace() {
                 )}
                 {list.length ? (
                   kind === "school" ? (
-                    <div className="assignment-list">
-                      {list.map((i) => (
-                        <AssignmentCard
-                          key={i.id}
-                          item={i}
-                          details={state.details?.[i.id]}
-                          toggle={() =>
-                            api("save", { id: i.id, done: !i.done })
-                          }
-                          open={(source) => {
-                            cardOrigin.current = source.getBoundingClientRect();
-                            open(i);
-                          }}
-                        />
-                      ))}
-                    </div>
+                    <AssignmentSchedule
+                      items={list}
+                      details={state.details}
+                      clock={clock}
+                      edit={(item) => {
+                        edit(item);
+                        subtask("");
+                        show("item");
+                      }}
+                      save={(data) => api("save", data)}
+                    />
+                  ) : hasNotebook(kind) ? (
+                    <NoteCards
+                      items={list}
+                      busy={busy}
+                      open={(item, source) => {
+                        cardOrigin.current = source.getBoundingClientRect();
+                        open(item);
+                      }}
+                      details={editDetails}
+                      toggle={(item) =>
+                        api("save", { id: item.id, done: !item.done })
+                      }
+                    />
                   ) : (
                     <article className="list">
                       {list.map((i) => row(i))}
                     </article>
                   )
-                ) : showCoursePrompt && !filtered ? null : (
+                ) : showCoursePrompt ? null : weekly && !activeFilters ? (
+                  <div className="empty">
+                    No assignments this week
+                    <Button
+                      variant="outline"
+                      onClick={() => go("school", "All")}
+                    >
+                      View all assignments
+                    </Button>
+                  </div>
+                ) : (
                   emptySection
                 )}
               </>
@@ -1270,8 +1479,26 @@ export default function Workspace() {
           {error} · Retry
         </button>
       )}
+      {modal === "note" && (
+        <NoteEditor
+          key={draft.id}
+          item={draft}
+          items={items.filter((i) => hasNotebook(i.kind))}
+          error={error}
+          save={(notes, previousNotes) =>
+            api("save", { id: draft.id, notes, previousNotes })
+          }
+          close={() => {
+            warn("");
+            show("");
+          }}
+          open={open}
+          details={editDetails}
+          animate={animateCardOpen}
+        />
+      )}
       <Dialog.Root
-        open={!!modal}
+        open={!!modal && modal !== "note"}
         onOpenChange={(v) => {
           if (!v) show("");
         }}
@@ -1291,22 +1518,37 @@ export default function Workspace() {
               </Tool>
             </div>
             {error && <p className="error">{error}</p>}
+            {modal === "job" && (
+              <ApplicationForm
+                cancel={() => show("")}
+                add={(job) => {
+                  setJobs((current) => [job, ...current]);
+                  show("");
+                }}
+              />
+            )}
             {modal === "notifications" && (
               <>
-                {state.connected && state.sync?.error && (
-                  <Button variant="outline" onClick={manageCourses}>
-                    CourseLink sync failed · Check connection
-                  </Button>
-                )}
+                {state.connected &&
+                  (state.sync?.error || state.sync?.warning) && (
+                    <Button variant="outline" onClick={manageCourses}>
+                      {state.sync?.needsLogin
+                        ? "Sign in to CourseLink"
+                        : state.sync?.error
+                          ? "CourseLink sync failed · Check connection"
+                          : "Review CourseLink import"}
+                    </Button>
+                  )}
                 {due.length > 0 ? (
                   <>
                     <h3>Overdue and due today</h3>
                     {due.map((i) => row(i, true))}
                   </>
                 ) : (
-                  !(state.connected && state.sync?.error) && (
-                    <p>No notifications</p>
-                  )
+                  !(
+                    state.connected &&
+                    (state.sync?.error || state.sync?.warning)
+                  ) && <p>No notifications</p>
                 )}
               </>
             )}
@@ -1363,12 +1605,28 @@ export default function Workspace() {
                   if (
                     await api("save", {
                       ...draft,
+                      notes:
+                        draft.id && hasNotebook(draft.kind)
+                          ? undefined
+                          : draft.notes,
                       checks: sub.trim()
                         ? [...draft.checks, { text: sub, done: false }]
                         : draft.checks,
                     })
-                  )
+                  ) {
+                    if (
+                      stack &&
+                      draft.kind !== "bets" &&
+                      !week.includes(draft.date)
+                    )
+                      changeWeek(draft.date);
+                    if (weekly && draft.kind === "school") {
+                      if (!draft.date) go("school", "All");
+                      else if (!week.includes(draft.date))
+                        changeWeek(draft.date);
+                    }
                     show("");
+                  }
                 }}
               >
                 <input
@@ -1395,10 +1653,12 @@ export default function Workspace() {
                           repeat: blank(k).repeat,
                         });
                       }}
-                      options={tabs.map((k) => ({
-                        value: k,
-                        label: modules[k],
-                      }))}
+                      options={tabs
+                        .filter((k) => !isPreview(k))
+                        .map((k) => ({
+                          value: k,
+                          label: tabNames[k],
+                        }))}
                     />
                   </label>
                   <label>
@@ -1409,6 +1669,18 @@ export default function Workspace() {
                       onChange={(e) => edit({ ...draft, date: e.target.value })}
                     />
                   </label>
+                  {draft.kind === "school" && (
+                    <label>
+                      Due or start time
+                      <input
+                        type="time"
+                        value={draft.dueTime || ""}
+                        onChange={(e) =>
+                          edit({ ...draft, dueTime: e.target.value })
+                        }
+                      />
+                    </label>
+                  )}
                   <label>
                     Priority
                     <Dropdown
@@ -1522,15 +1794,19 @@ export default function Workspace() {
                     />
                   </label>
                 )}
-                <label>
-                  Notes
-                  <textarea
-                    rows={4}
-                    placeholder="Details, links, or next steps…"
-                    value={draft.notes}
-                    onChange={(e) => edit({ ...draft, notes: e.target.value })}
-                  />
-                </label>
+                {!(draft.id && hasNotebook(draft.kind)) && (
+                  <label>
+                    {hasNotebook(draft.kind) ? "Markdown notes" : "Notes"}
+                    <textarea
+                      rows={4}
+                      placeholder="Details, links, or next steps…"
+                      value={draft.notes}
+                      onChange={(e) =>
+                        edit({ ...draft, notes: e.target.value })
+                      }
+                    />
+                  </label>
+                )}
                 {draft.checks.map((c, i) => (
                   <div className="flex items-center gap-2" key={i}>
                     <input
@@ -1576,7 +1852,11 @@ export default function Workspace() {
                   }}
                 />
                 {draft.feed && (
-                  <p>CourseLink refreshes the title, notes and due date.</p>
+                  <p>
+                    {draft.brightSource
+                      ? "Your edits override imported values on the next sync."
+                      : "The calendar refreshes the title, notes and due date."}
+                  </p>
                 )}
                 {draft.history.length > 0 && (
                   <p>Completed {draft.history.length} times</p>
@@ -1623,19 +1903,23 @@ export default function Workspace() {
                   <b>Order</b>
                   {tabs.map((k, i) => (
                     <div key={k} className="contents">
-                      <span>{modules[k]}</span>
+                      <span>{tabNames[k]}</span>
                       <input
                         aria-label={"Show tab " + k}
                         type="checkbox"
                         checked={!hidden.includes(k)}
                         onChange={() => prefs({ hidden: toggle(hidden, k) })}
                       />
-                      <input
-                        aria-label={"Show widget " + k}
-                        type="checkbox"
-                        checked={!off.includes(k)}
-                        onChange={() => prefs({ off: toggle(off, k) })}
-                      />
+                      {isPreview(k) ? (
+                        <span aria-label="No widget">—</span>
+                      ) : (
+                        <input
+                          aria-label={"Show widget " + k}
+                          type="checkbox"
+                          checked={!off.includes(k)}
+                          onChange={() => prefs({ off: toggle(off, k) })}
+                        />
+                      )}
                       <div>
                         <Tool
                           label="Move up"
@@ -1693,8 +1977,8 @@ export default function Workspace() {
                 }}
               >
                 <p>
-                  {home ? "Home" : modules[kind]} · {status} · {filter.priority}{" "}
-                  priorities · {filter.q}
+                  {home ? "Home" : tabNames[kind]} · {status} ·{" "}
+                  {filter.priority} priorities · {filter.q}
                 </p>
                 <input
                   placeholder="View name"
@@ -1713,10 +1997,11 @@ export default function Workspace() {
               [
                 ["⌘ K", "Search"],
                 ["N", "New item"],
+                ["\\", "To-do stack"],
                 ["[", "Toggle sidebar"],
                 ["Swipe right / left", "Parent page / forward"],
                 ["1", "Home"],
-                ["2 – 8", "Open workspace tabs"],
+                ["2 – 9, 0", "Open workspace tabs"],
                 ["?", "Shortcuts"],
                 ["Esc", "Close dialog"],
               ].map(([key, label]) => (
@@ -1751,6 +2036,12 @@ export default function Workspace() {
                 <Button variant="outline" onClick={manageCourses}>
                   Manage CourseLink
                 </Button>
+                <CourseAgent
+                  key={state.agent?.provider || "none"}
+                  state={state}
+                  api={api}
+                  busy={busy}
+                />
                 <h3>Local storage</h3>
                 <p>
                   Saved on this Mac in .data/continuum.sqlite. Disconnecting
@@ -1768,8 +2059,8 @@ export default function Workspace() {
                 <h3>Scheduled updates</h3>
                 <p>
                   While the local server runs, it checks daily bets every minute
-                  and refreshes CourseLink only when you connect or request a
-                  sync.
+                  and imports CourseLink updates daily at 6 AM, catching up on
+                  startup.
                 </p>
                 <p>
                   {state.lastRun
@@ -1777,9 +2068,12 @@ export default function Workspace() {
                       new Date(state.lastRun).toLocaleString()
                     : "No calendar check yet"}
                 </p>
-                <Button disabled={busy} onClick={() => api("run")}>
+                <Button
+                  disabled={busy || state.syncing}
+                  onClick={() => api("run")}
+                >
                   <RefreshCw />
-                  {busy ? "Refreshing…" : "Run updates now"}
+                  {busy || state.syncing ? "Refreshing…" : "Run updates now"}
                 </Button>
                 <h3>Connect an MCP assistant</h3>
                 <p>

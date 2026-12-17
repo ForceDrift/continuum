@@ -1,7 +1,7 @@
 import next from "next";
 import { createServer } from "node:http";
 import { schedule } from "../lib/cron.mjs";
-import { tick } from "../lib/store.mjs";
+import { tick, runJobs } from "../lib/store.mjs";
 process.env.NEXT_TELEMETRY_DISABLED = "1";
 const hostname = "127.0.0.1",
   port = 3147;
@@ -20,5 +20,9 @@ createServer((req, res) => {
   }
   return handle(req, res);
 }).listen(port, hostname, () => {
-  schedule([{ cron: "* * * * *", run: tick }]);
+  schedule([
+    { cron: "* * * * *", run: tick },
+    // SQLite limits imports to one per 6 AM window and permits transient retries.
+    { cron: "*/30 * * * *", run: () => runJobs("daily") },
+  ]);
 });
