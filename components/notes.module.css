@@ -3,6 +3,29 @@
   gap: 10px;
   container-type: inline-size;
 }
+.cardWrap {
+  min-width: 0;
+}
+.cardWrap[draggable="true"] {
+  cursor: grab;
+}
+.cardWrap[data-dragging="true"] {
+  opacity: 0.45;
+}
+.cardWrap[data-over="true"] .card {
+  border-color: var(--cerulean);
+  box-shadow: inset 0 0 0 1px var(--cerulean);
+}
+.dragHandle {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  cursor: grab;
+}
+.dragHandle svg {
+  width: 15px;
+  height: 15px;
+}
 .cards .card {
   display: flex;
   align-items: center;

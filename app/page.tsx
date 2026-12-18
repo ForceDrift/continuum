@@ -68,6 +68,7 @@ import {
   Presentation,
   Layers3,
   Lightbulb,
+  PenLine,
   GraduationCap,
   CircleCheckBig,
   ChartNoAxesCombined,
@@ -140,6 +141,7 @@ type Prefs = {
   off?: Kind[];
   sizes?: Partial<Record<Kind, number[]>>;
   views?: View[];
+  itemOrder?: Partial<Record<string, string[]>>;
 };
 type State = CourseState & {
   items: Item[];
@@ -153,6 +155,7 @@ const icons = {
   talks: Presentation,
   projects: Layers3,
   ideas: Lightbulb,
+  posts: PenLine,
   school: GraduationCap,
   bets: ChartNoAxesCombined,
   integrations: Blocks,
@@ -189,6 +192,12 @@ const firstItems = {
     description: "Write down a thought you want to revisit.",
     action: "Add idea",
     examples: ["Photo essay", "A map of sounds", "Book exchange"],
+  },
+  posts: {
+    title: "Draft your first post",
+    description: "Write, revise, and organize posts before publishing.",
+    action: "Add post",
+    examples: ["Release notes", "Project recap", "Weekly reflection"],
   },
   school: {
     title: "Add your first deadline",
@@ -234,6 +243,7 @@ const shades = {
   talks: "rose",
   projects: "slate",
   ideas: "sand",
+  posts: "sand",
   school: "blue",
   bets: "sand",
 };
@@ -252,7 +262,7 @@ const groups: { label: string; icon: typeof Home; members: Tab[] }[] = [
   {
     label: "Creative",
     icon: Lightbulb,
-    members: ["ideas", "talks"],
+    members: ["ideas", "talks", "posts"],
   },
 ];
 const kinds = groups.flatMap((g) => g.members);
@@ -272,6 +282,7 @@ const layout: Kind[] = [
   "research",
   "talks",
   "ideas",
+  "posts",
 ];
 const statuses = ["All", "Open", "Today", "Upcoming", "Overdue", "Completed"];
 const start: Filter = { kind: "home", status: "All", priority: "All", q: "" };
@@ -329,6 +340,34 @@ function move<T>(a: T[], from: T, to: T) {
   copy.splice(a.indexOf(from), 1);
   copy.splice(a.indexOf(to), 0, from);
   return copy;
+}
+function moveId(ids: string[], from: string, to: string) {
+  const next = ids.filter((id) => id !== from);
+  next.splice(ids.indexOf(to), 0, from);
+  return next;
+}
+function savedOrder<T extends { id: string }>(list: T[], order?: string[]) {
+  if (!order?.length) return list;
+  const rank = new Map(order.map((id, index) => [id, index]));
+  return list.slice().sort((a, b) => {
+    const ar = rank.get(a.id);
+    const br = rank.get(b.id);
+    if (ar !== undefined && br !== undefined) return ar - br;
+    if (ar !== undefined) return -1;
+    if (br !== undefined) return 1;
+    return 0;
+  });
+}
+function sortedItems(list: Item[], kind: Kind) {
+  return list
+    .slice()
+    .sort(
+      (a, b) =>
+        (kind === "school" ? 0 : Number(a.done) - Number(b.done)) ||
+        (a.date || "z").localeCompare(b.date || "z") ||
+        (a.dueTime || "z").localeCompare(b.dueTime || "z") ||
+        Number(b.priority === "High") - Number(a.priority === "High"),
+    );
 }
 function matches(i: Item, f: Filter, clock = campusClock()) {
   const today = i.kind === "school" ? clock.date : day();
@@ -478,6 +517,19 @@ export default function Workspace() {
     const prefs = { ...p, ...change };
     set({ ...state, prefs });
     api("prefs", prefs);
+  }
+  function reorderNotes(from: string, to: string) {
+    if (!hasNotebook(kind) || from === to) return;
+    const full = savedOrder(
+      sortedItems(
+        items.filter((i) => i.kind === kind),
+        kind as Kind,
+      ),
+      p.itemOrder?.[kind],
+    );
+    const ids = full.map((i) => i.id);
+    if (!ids.includes(from) || !ids.includes(to)) return;
+    prefs({ itemOrder: { ...p.itemOrder, [kind]: moveId(ids, from, to) } });
   }
   const path: Place[] = [{ label: "Home", filter: start }];
   const group = overview || (home || stack ? undefined : groupOf(kind));
@@ -698,17 +750,15 @@ export default function Workspace() {
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   });
-  const list = items
-    .filter(
-      (i) => matches(i, filter, clock) && (!weekly || week.includes(i.date)),
-    )
-    .sort(
-      (a, b) =>
-        (kind === "school" ? 0 : Number(a.done) - Number(b.done)) ||
-        (a.date || "z").localeCompare(b.date || "z") ||
-        (a.dueTime || "z").localeCompare(b.dueTime || "z") ||
-        Number(b.priority === "High") - Number(a.priority === "High"),
-    );
+  const list = savedOrder(
+    sortedItems(
+      items.filter(
+        (i) => matches(i, filter, clock) && (!weekly || week.includes(i.date)),
+      ),
+      kind as Kind,
+    ),
+    hasNotebook(kind) ? p.itemOrder?.[kind] : undefined,
+  );
   const due =
     modal === "notifications"
       ? items
@@ -1561,6 +1611,7 @@ export default function Workspace() {
                       busy={busy}
                       open={(item) => open(item)}
                       details={editDetails}
+                      reorder={reorderNotes}
                       toggle={(item) =>
                         api("save", { id: item.id, done: !item.done })
                       }
