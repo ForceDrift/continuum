@@ -84,7 +84,7 @@ export async function POST(request: Request) {
 
     const item = snapshot().items.find(
       (entry: { id: string; kind: string }) =>
-        entry.id === noteId && hasNotebook(entry.kind),
+        entry.id === noteId && hasNotebook(entry),
     );
     if (!item) {
       return Response.json({ error: "Note not found." }, { status: 404 });

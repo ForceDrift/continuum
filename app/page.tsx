@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useMemo } from "react";
 import {
   CourseSettings,
   CourseLogo,
@@ -47,8 +47,6 @@ import { motion, useReducedMotion } from "motion/react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   Home,
-  BriefcaseBusiness,
-  Blocks,
   Bell,
   ChevronDown,
   ListFilter,
@@ -68,13 +66,6 @@ import {
   ArrowUpRight,
   GripVertical,
   X,
-  LibraryBig,
-  Presentation,
-  Layers3,
-  Lightbulb,
-  PenLine,
-  GraduationCap,
-  CircleCheckBig,
   ChartNoAxesCombined,
   Keyboard,
   Bookmark,
@@ -82,8 +73,6 @@ import {
   RefreshCw,
   Flag,
   Repeat2,
-  ArrowUp,
-  ArrowDown,
   Settings,
   MoreHorizontal,
 } from "lucide-react";
@@ -91,14 +80,21 @@ import { Tabs } from "../components/ui/tabs";
 import { Button } from "../components/ui/button";
 import {
   day,
-  modules,
   datesForWeek,
-  stages,
-  hasNotebook,
+  isTracker,
+  isTask,
+  entryDefaults,
 } from "../lib/model.mjs";
-type Kind = keyof typeof modules;
-const tabNames = { ...modules, integrations: "Integrations", jobmq: "JobMQ" };
-type Tab = keyof typeof tabNames;
+import { builtin, introFor, workspaceRegistry } from "../lib/tab-registry.mjs";
+import {
+  TabManager,
+  TabIcon,
+  type Registry,
+  type TabDefinition,
+} from "../components/tab-manager";
+import { Pipeline } from "../components/pipeline";
+type Kind = string;
+type Tab = string;
 function isPreview(tab: Tab | "home") {
   return tab === "integrations" || tab === "jobmq";
 }
@@ -139,6 +135,8 @@ type Filter = {
 };
 type View = Filter & { name: string };
 type Prefs = {
+  registry?: Registry;
+  tabVersion?: number;
   small?: boolean;
   hideBetsInStack?: boolean;
   tabs?: Tab[];
@@ -155,80 +153,20 @@ type State = CourseState & {
   details?: Record<string, Details>;
   lastRun?: number;
 };
-const icons = {
-  tasks: CircleCheckBig,
-  research: LibraryBig,
-  talks: Presentation,
-  projects: Layers3,
-  ideas: Lightbulb,
-  posts: PenLine,
-  school: GraduationCap,
-  bets: ChartNoAxesCombined,
-  integrations: Blocks,
-  jobmq: BriefcaseBusiness,
-};
-const firstItems = {
-  tasks: {
-    title: "Create your first task",
-    description: "Add something you want to get done today.",
-    action: "Create task",
-    examples: ["Read a paper", "Plan the week", "Draft an outline"],
-  },
-  projects: {
-    title: "Start your first project",
-    description: "Track a project from planning to launch.",
-    action: "Create project",
-    examples: ["Field guide", "Portfolio site", "Campus radio"],
-  },
-  research: {
-    title: "Add your first research item",
-    description: "Save a paper or question and keep your notes with it.",
-    action: "Add research",
-    examples: ["Reading list", "Urban forests", "Field notes"],
-  },
-  talks: {
-    title: "Plan your first talk",
-    description:
-      "Keep your outline, rehearsal notes, and presentation date together.",
-    action: "Add talk",
-    examples: ["Lab update", "Design review", "Guest lecture"],
-  },
-  ideas: {
-    title: "Capture your first idea",
-    description: "Write down a thought you want to revisit.",
-    action: "Add idea",
-    examples: ["Photo essay", "A map of sounds", "Book exchange"],
-  },
-  posts: {
-    title: "Draft your first post",
-    description: "Write, revise, and organize posts before publishing.",
-    action: "Add post",
-    examples: ["Release notes", "Project recap", "Weekly reflection"],
-  },
-  school: {
-    title: "Add your first deadline",
-    description: "Track assignments and exams alongside your to-dos.",
-    action: "Add deadline",
-    examples: ["Lab report", "Final exam", "Term paper"],
-  },
-  bets: {
-    title: "Set up your first bet",
-    description:
-      "Repeat a habit or get a daily LeetCode problem or virtual contest.",
-    action: "Create bet",
-    examples: ["LeetCode", "Write one page", "LeetCode VC"],
-  },
-};
-
-function FirstItem({ kind, onCreate }: { kind: Kind; onCreate: () => void }) {
-  const { title, description, action, examples } = firstItems[kind];
-  const Glyph = icons[kind];
+function FirstItem({
+  tab,
+  onCreate,
+}: {
+  tab: TabDefinition;
+  onCreate: () => void;
+}) {
+  const { title, description, action, examples } = introFor(tab);
   return (
     <div className="first-item">
       <div className="preview-fan" aria-hidden="true">
-        {examples.map((example) => (
-          <div className="preview-sheet" key={example}>
-            <Glyph />
+        {examples.map((example: string, index: number) => (
+          <div className="preview-sheet" key={index}>
+            <TabIcon tab={tab} />
             <span>{example}</span>
             <i />
             <i />
@@ -243,75 +181,38 @@ function FirstItem({ kind, onCreate }: { kind: Kind; onCreate: () => void }) {
   );
 }
 
-const shades = {
-  tasks: "slate",
-  research: "blue",
-  talks: "rose",
-  projects: "slate",
-  ideas: "sand",
-  posts: "sand",
-  school: "blue",
-  bets: "sand",
-};
-const groups: { label: string; icon: typeof Home; members: Tab[] }[] = [
-  { label: "Academics", icon: GraduationCap, members: ["school"] },
-  {
-    label: "Planning",
-    icon: CircleCheckBig,
-    members: ["tasks", "bets"],
-  },
-  {
-    label: "Learning",
-    icon: LibraryBig,
-    members: ["research", "projects"],
-  },
-  {
-    label: "Creative",
-    icon: Lightbulb,
-    members: ["ideas", "talks", "posts"],
-  },
-];
-const kinds = groups.flatMap((g) => g.members);
+type Group = Registry["groups"][number] & { members: string[] };
 type Place = {
   label: string;
   filter: Filter;
-  group?: (typeof groups)[number];
+  group?: Group;
   view?: string;
   week?: string;
 };
-const groupOf = (kind: Tab) => groups.find((g) => g.members.includes(kind));
-const layout: Kind[] = [
-  "tasks",
-  "bets",
-  "projects",
-  "school",
-  "research",
-  "talks",
-  "ideas",
-  "posts",
-];
 const statuses = ["All", "Open", "Today", "Upcoming", "Overdue", "Completed"];
 const start: Filter = { kind: "home", status: "All", priority: "All", q: "" };
-const blank = (kind: Kind): Item => ({
-  kind,
+const blankItem = (tab: TabDefinition): Item => ({
+  kind: tab.id,
   id: "",
   title: "",
-  date: ["tasks", "bets"].includes(kind) ? day() : "",
-  notes: "",
-  priority: "Normal",
-  tag: "",
-  repeat: kind === "bets" ? "Daily" : "Never",
+  ...entryDefaults(tab),
+  // Let the assignment editor choose the local campus day or selected week.
+  ...(tab.id === "school" && { date: "" }),
   done: false,
   checks: [],
   history: [],
 });
-function Icon({ kind }: { kind: Kind }) {
-  const I = icons[kind];
-  return (
-    <span className={"tile " + shades[kind]}>
-      <I />
-    </span>
-  );
+function switchDefaults(draft: Item, previous: Item, next: Item) {
+  return {
+    stage: next.stage,
+    repeat: next.repeat,
+    dueTime: next.dueTime,
+    date: draft.date === previous.date ? next.date : draft.date,
+    priority:
+      draft.priority === previous.priority ? next.priority : draft.priority,
+    tag: draft.tag === previous.tag ? next.tag : draft.tag,
+    notes: draft.notes === previous.notes ? next.notes : draft.notes,
+  };
 }
 function Tool({
   disabled,
@@ -406,7 +307,7 @@ export default function Workspace() {
   const [filter, filterBy] = useState(start),
     [modal, show] = useState(""),
     [chat, setChat] = useState(false),
-    [draft, edit] = useState(blank("tasks")),
+    [draft, edit] = useState(() => blankItem(builtin.tasks)),
     [query, search] = useState(""),
     [error, warn] = useState(""),
     [busy, spin] = useState(false),
@@ -428,11 +329,43 @@ export default function Workspace() {
   const stack = kind === "tasks" && status === "Stack";
   const weekToday = stack ? day() : clock.date;
   const week = academicWeek(weekDate || weekToday);
-  const weekly = kind === "school" && status === "Week";
+
   function changeWeek(date: string) {
     setWeekDate(academicWeek(weekToday).includes(date) ? "" : date);
   }
-  const [overview, setOverview] = useState<Place["group"]>();
+  const [overviewId, setOverview] = useState<string>();
+  const [tabStart, setTabStart] = useState<string>();
+  function customize(start?: string) {
+    setTabStart(start);
+    warn("");
+    show("custom");
+  }
+  const workspace = useMemo(() => workspaceRegistry(p), [p]);
+  const registry: Registry = workspace.registry;
+  const groups: Group[] = workspace.groups;
+  const tabs: string[] = workspace.ids;
+  const widgets: string[] = workspace.widgets;
+  const definitions: Record<string, TabDefinition> = workspace.definitions;
+  const tabNames: Record<string, string> = Object.fromEntries(
+    registry.tabs.map((t) => [t.id, t.label]),
+  );
+  const overview = groups.find((g) => g.id === overviewId);
+  const groupOf = (id: string) => groups.find((g) => g.members.includes(id));
+  const hasNotebook = (id: string) => definitions[id]?.type === "notebook";
+  const draftTab = definitions[draft.kind];
+  const activeTab = definitions[kind];
+  const scheduled = activeTab?.type === "schedule";
+  const weekly = scheduled && status === "Week";
+  useEffect(() => {
+    if (
+      loaded &&
+      ((!home && !preview && !activeTab) || (modal === "item" && !draftTab))
+    )
+      go("home");
+  }, [loaded, kind, activeTab, draftTab, modal]);
+  function blank(id: string): Item {
+    return blankItem(definitions[id] || definitions.tasks);
+  }
   const [forward, setForward] = useState<Place[]>([]);
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const [theme, setTheme] = useState<Theme>("Default");
@@ -462,14 +395,8 @@ export default function Workspace() {
     setCollapsed((current) =>
       current.filter((label) => label !== groupOf(kind)?.label),
     );
-  }, [kind, stack]);
-  // Include new pages when loading an older saved tab order.
-  const orderedTabs = [...new Set([...(p.tabs || []), ...kinds])];
-  const tabs = groups.flatMap((group) =>
-      orderedTabs.filter((tab) => group.members.includes(tab)),
-    ),
-    widgets = p.widgets || layout,
-    views = p.views || [],
+  }, [kind, stack, activeTab?.group]);
+  const views = p.views || [],
     hidden = p.hidden || [],
     off = p.off || [];
   async function api(action = "read", data: unknown = {}) {
@@ -556,7 +483,7 @@ export default function Workspace() {
     const next = trail[index];
     if (!next) return;
     setForward(trail.slice(index + 1));
-    setOverview(next.group);
+    setOverview(next.group?.id);
     filterBy(next.filter);
     select(next.view || "");
     setWeekDate(next.week || "");
@@ -644,7 +571,7 @@ export default function Workspace() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "save",
-          data: { kind: noteKind, title, notes: "" },
+          data: { kind: noteKind, title },
         }),
       });
       const value: State & { error?: string } = await res.json();
@@ -694,6 +621,14 @@ export default function Workspace() {
       !item.id &&
       item.kind === "tasks" &&
       item.date === weekToday &&
+      !week.includes(weekToday)
+    )
+      item = { ...item, date: week[0] };
+    if (
+      weekly &&
+      !item.id &&
+      item.kind === kind &&
+      kind !== "school" &&
       !week.includes(weekToday)
     )
       item = { ...item, date: week[0] };
@@ -773,7 +708,14 @@ export default function Workspace() {
   const list = savedOrder(
     sortedItems(
       items.filter(
-        (i) => matches(i, filter, clock) && (!weekly || week.includes(i.date)),
+        (i) =>
+          matches(i, filter, clock) &&
+          (!weekly ||
+            week.includes(i.date) ||
+            (kind !== "school" &&
+              i.date <= week[6] &&
+              !!i.endDate &&
+              i.endDate >= week[0])),
       ),
       kind as Kind,
     ),
@@ -785,7 +727,7 @@ export default function Workspace() {
           .filter(
             (i) =>
               !i.done &&
-              i.kind !== "bets" &&
+              !isTracker(i) &&
               i.date &&
               i.date <= (i.kind === "school" ? clock.date : day()),
           )
@@ -820,21 +762,23 @@ export default function Workspace() {
   const localToday = day();
   const dailyPicks = new Map(
     items
-      .filter((i) => i.source && i.pick && i.date === localToday)
+      .filter((i) => i.source && i.date === localToday)
       .map((i) => [i.source, i]),
   );
   function row(i: Item, global = false) {
-    const bet = i.kind === "bets",
-      task = i.kind === "tasks" || i.kind === "school";
+    const bet = isTracker(i),
+      task = isTask(i);
     const todayPick =
-      bet && i.pickList && !i.done ? dailyPicks.get(i.id) : undefined;
-    const stage = i.stage || stages[i.kind][0];
+      bet && !i.done && (i.pickList || !builtin[i.kind])
+        ? dailyPicks.get(i.id)
+        : undefined;
+    const stage = i.stage || definitions[i.kind].stages[0];
     const StageIcon =
       stage === "On hold"
         ? CirclePause
-        : stage === stages[i.kind].at(-1)
+        : stage === definitions[i.kind].stages.at(-1)
           ? CheckCircle2
-          : stage === stages[i.kind][0]
+          : stage === definitions[i.kind].stages[0]
             ? CircleDashed
             : CircleDot;
     return (
@@ -848,7 +792,7 @@ export default function Workspace() {
             {i.done && <Check />}
           </button>
         ) : global ? (
-          <Icon kind={i.kind} />
+          <TabIcon tab={definitions[i.kind]} />
         ) : null}
         {todayPick && !global && (
           <button
@@ -869,8 +813,8 @@ export default function Workspace() {
           {(!home || global) && (
             <small>
               {[
-                global ? modules[i.kind] : "",
-                todayPick && "Today · " + todayPick.pick?.label,
+                global ? tabNames[i.kind] : "",
+                todayPick?.pick && "Today · " + todayPick.pick.label,
                 i.notes.split("\n")[0],
                 i.checks.length
                   ? i.checks.filter((c) => c.done).length +
@@ -889,7 +833,7 @@ export default function Workspace() {
           <Flag className="flag" aria-label="High priority" />
         )}
         {i.repeat !== "Never" && !bet && <Repeat2 />}
-        {!!stages[i.kind].length && (
+        {!!definitions[i.kind].stages.length && (
           <span className="stage">
             <StageIcon />
             {stage}
@@ -905,7 +849,7 @@ export default function Workspace() {
                   ? "sand"
                   : i.tag === "Talks"
                     ? "rose"
-                    : shades[i.kind])
+                    : definitions[i.kind].shade)
             }
           >
             {i.tag}
@@ -948,7 +892,7 @@ export default function Workspace() {
     return (
       p.sizes?.[k] || [
         ["tasks", "projects", "research"].includes(k) ? 7 : 5,
-        k === "tasks" || k === "bets" ? 326 : 224,
+        ["tasks", "tracker"].includes(definitions[k].type) ? 326 : 224,
       ]
     );
   }
@@ -1023,7 +967,7 @@ export default function Workspace() {
           </span>
 
           <button className="heading" onClick={() => go(k)}>
-            {tabNames[k]}
+            <TabIcon tab={definitions[k]} /> {tabNames[k]}
           </button>
           <span className="count">{data.filter((i) => !i.done).length}</span>
           <div className="grow" />
@@ -1046,7 +990,7 @@ export default function Workspace() {
           </div>
         )}
         <div className="rows">
-          {k === "bets" && status === "All"
+          {definitions[k].type === "tracker" && status === "All"
             ? data.map((b) => (
                 <div className="bet" key={b.id}>
                   <button onClick={() => open(b)}>
@@ -1127,10 +1071,7 @@ export default function Workspace() {
       </Button>
     </div>
   ) : (
-    <FirstItem
-      kind={home || preview ? "tasks" : kind}
-      onCreate={() => open()}
-    />
+    <FirstItem tab={activeTab || definitions.tasks} onCreate={() => open()} />
   );
   const assignment = items.find((i) => i.id === draft.id);
   const details = state.details?.[draft.id];
@@ -1147,7 +1088,7 @@ export default function Workspace() {
     assignment: assignment?.title || "Assignment",
     courses: state.connected ? "Manage connection" : "Connect CourseLink",
     settings: "Local settings",
-    custom: "Customize workspace",
+    custom: "Customize tabs",
     search: "Search workspace",
     save: "Save view",
     notifications: "Notifications",
@@ -1207,18 +1148,23 @@ export default function Workspace() {
           />
           <h4>
             Workspace
-            <Tool label="Customize tabs" onClick={() => show("custom")}>
+            <div className="grow" />
+            <Tool label="New tab" onClick={() => customize(group?.id || "")}>
+              <Plus />
+            </Tool>
+            <Tool label="Customize tabs" onClick={() => customize()}>
               <Settings2 />
             </Tool>
           </h4>
-          {groups.map(({ label, icon: Glyph, members }) => {
+          {groups.map((g) => {
+            const { label, members } = g;
             const children = tabs.filter(
               (k) => members.includes(k) && !hidden.includes(k),
             );
-            if (!children.length) return null;
+            if (!children.length && members.length) return null;
             const expanded = !small && !collapsed.includes(label);
             return (
-              <div className="nav-group" key={label}>
+              <div className="nav-group" key={g.id}>
                 <button
                   className={
                     "group-toggle" +
@@ -1230,7 +1176,7 @@ export default function Workspace() {
                   title={label}
                   aria-label={label}
                   aria-expanded={expanded}
-                  aria-controls={"group-" + label}
+                  aria-controls={"group-" + g.id}
                   onClick={() => {
                     if (small) toggleSidebar();
                     setCollapsed(
@@ -1240,12 +1186,12 @@ export default function Workspace() {
                     );
                   }}
                 >
-                  <Glyph />
+                  <TabIcon tab={g} />
                   <span>{label}</span>
                   {!small && <ChevronDown />}
                 </button>
                 <motion.div
-                  id={"group-" + label}
+                  id={"group-" + g.id}
                   className="subtabs"
                   inert={!expanded}
                   initial={false}
@@ -1255,6 +1201,12 @@ export default function Workspace() {
                   }}
                   transition={{ duration: reduced ? 0 : 0.18, ease: "easeOut" }}
                 >
+                  {!members.length && (
+                    <button onClick={() => customize(g.id)}>
+                      <Plus />
+                      Add tab
+                    </button>
+                  )}
                   {children.map((k) => (
                     <button
                       key={k}
@@ -1265,6 +1217,7 @@ export default function Workspace() {
                       className={kind === k && !view && !stack ? "active" : ""}
                       onClick={() => go(k)}
                     >
+                      <TabIcon tab={definitions[k]} />
                       <span>{tabNames[k]}</span>
                       {k === "integrations" && <em>Preview</em>}
                       {k === "tasks" && openTasks > 0 && <em>{openTasks}</em>}
@@ -1398,7 +1351,7 @@ export default function Workspace() {
             hideBets={!!p.hideBetsInStack}
             toggleBets={() => prefs({ hideBetsInStack: !p.hideBetsInStack })}
             toggle={(item, date) =>
-              item.kind === "bets"
+              isTracker(item)
                 ? api("completeBet", { id: item.id, date })
                 : api("save", { id: item.id, done: !item.done })
             }
@@ -1413,13 +1366,12 @@ export default function Workspace() {
                   (k) => overview.members.includes(k) && !hidden.includes(k),
                 )
                 .map((k) => {
-                  const Glyph = icons[k];
                   const count = items.filter((i) =>
                     matches(i, { ...start, kind: k, status: "Open" }),
                   ).length;
                   return (
                     <button key={k} onClick={() => go(k)}>
-                      <Glyph />
+                      <TabIcon tab={definitions[k]} />
                       <span>{tabNames[k]}</span>
                       <small>
                         {isPreview(k) ? "Preview" : count + " open"}
@@ -1429,7 +1381,7 @@ export default function Workspace() {
                   );
                 })}
               {overview.members.every((k) => hidden.includes(k)) && (
-                <Button variant="outline" onClick={() => show("custom")}>
+                <Button variant="outline" onClick={() => customize()}>
                   Customize tabs
                 </Button>
               )}
@@ -1443,7 +1395,14 @@ export default function Workspace() {
             <div
               className={kind === "school" ? "title academic-title" : "title"}
             >
-              <h1>{view || (home ? "Home" : tabNames[kind])}</h1>
+              <h1>
+                {activeTab && (
+                  <>
+                    <TabIcon tab={activeTab} />{" "}
+                  </>
+                )}
+                {view || (home ? "Home" : tabNames[kind])}
+              </h1>
               <div className="grow" />
               {view && (
                 <Tool
@@ -1473,7 +1432,7 @@ export default function Workspace() {
                 className="customize"
                 aria-label="Customize"
                 variant="outline"
-                onClick={() => show("custom")}
+                onClick={() => customize()}
               >
                 <SlidersHorizontal />
                 <span>Customize</span>
@@ -1484,23 +1443,21 @@ export default function Workspace() {
                   ? "New assignment"
                   : kind === "bets"
                     ? "New bet"
-                    : !home && hasNotebook(kind)
-                      ? firstItems[kind].action
+                    : activeTab && (hasNotebook(kind) || !builtin[kind])
+                      ? introFor(activeTab).action
                       : "New item"}
               </Button>
             </div>
             <div
               className={
-                kind === "tasks" || kind === "school"
-                  ? "tabs dated-tabs"
-                  : "tabs"
+                kind === "tasks" || scheduled ? "tabs dated-tabs" : "tabs"
               }
             >
               <Tabs
                 active={status}
                 tabs={(home
                   ? ["All", "Today", "Upcoming", "Overdue"]
-                  : kind === "school"
+                  : scheduled
                     ? ["Week", ...statuses]
                     : statuses
                 ).map((value) => ({
@@ -1535,7 +1492,7 @@ export default function Workspace() {
                 (!filtered &&
                   items.some((i) => !i.done && off.includes(i.kind))) ? (
                 <div className="empty">
-                  <Button variant="outline" onClick={() => show("custom")}>
+                  <Button variant="outline" onClick={() => customize()}>
                     Show widgets
                   </Button>
                 </div>
@@ -1554,7 +1511,7 @@ export default function Workspace() {
                 {showCoursePrompt && (
                   <CoursePrompt onConnect={() => manageCourses()} />
                 )}
-                {kind === "school" && !showCoursePrompt && (
+                {scheduled && !showCoursePrompt && (
                   <div className="assignment-toolbar">
                     {weekly && (
                       <WeekPicker
@@ -1578,7 +1535,7 @@ export default function Workspace() {
                     </Button>
                   </div>
                 )}
-                {(kind !== "school" ||
+                {(!scheduled ||
                   (!showCoursePrompt && (showFilters || activeFilters))) && (
                   <div className="filters">
                     <input
@@ -1625,8 +1582,17 @@ export default function Workspace() {
                       }}
                       save={(data) => api("save", data)}
                     />
+                  ) : activeTab?.type === "pipeline" ? (
+                    <Pipeline
+                      items={list}
+                      tab={activeTab}
+                      open={open}
+                      add={(stage) => open({ ...blank(kind), stage })}
+                      save={(id, stage) => api("save", { id, stage })}
+                    />
                   ) : hasNotebook(kind) ? (
                     <NoteCards
+                      stages={activeTab.stages}
                       items={list}
                       allNotes={items.filter((i) => hasNotebook(i.kind))}
                       query={filter.q}
@@ -1645,12 +1611,13 @@ export default function Workspace() {
                   )
                 ) : showCoursePrompt ? null : weekly && !activeFilters ? (
                   <div className="empty">
-                    No assignments this week
-                    <Button
-                      variant="outline"
-                      onClick={() => go("school", "All")}
-                    >
-                      View all assignments
+                    {kind === "school"
+                      ? "No assignments this week"
+                      : "No events this week"}
+                    <Button variant="outline" onClick={() => go(kind, "All")}>
+                      {kind === "school"
+                        ? "View all assignments"
+                        : "View all events"}
                     </Button>
                   </div>
                 ) : (
@@ -1662,6 +1629,7 @@ export default function Workspace() {
         )}
       </main>
       <Assistant
+        modules={tabNames}
         visible={chat}
         close={() => setChat(false)}
         settings={() => show("settings")}
@@ -1733,7 +1701,7 @@ export default function Workspace() {
           <Dialog.Overlay className="overlay" />
           <Dialog.Content
             aria-describedby={undefined}
-            className="modal"
+            className={modal === "custom" ? "modal tab-settings" : "modal"}
             onPointerDownOutside={(e) => {
               if (
                 (e.target as HTMLElement | null)?.closest?.(
@@ -1849,12 +1817,12 @@ export default function Workspace() {
                             onMouseEnter={() => setSearchIndex(idx)}
                             onClick={() => open(i)}
                           >
-                            <Icon kind={i.kind} />
+                            <TabIcon tab={definitions[i.kind]} />
                             <span className="rowmain">
                               <strong>{i.title}</strong>
                               <small>
                                 {[
-                                  modules[i.kind],
+                                  tabNames[i.kind],
                                   i.tag,
                                   snippet || i.notes.split("\n")[0],
                                 ]
@@ -1903,7 +1871,7 @@ export default function Workspace() {
               ) : (
                 <p>This assignment is no longer on the calendar.</p>
               ))}
-            {modal === "item" && (
+            {modal === "item" && draftTab && (
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -1966,12 +1934,13 @@ export default function Workspace() {
                   if (savedValue) {
                     if (
                       stack &&
-                      draft.kind !== "bets" &&
+                      draftTab.type !== "tracker" &&
+                      draft.date &&
                       !week.includes(draft.date)
                     )
                       changeWeek(draft.date);
-                    if (weekly && draft.kind === "school") {
-                      if (!draft.date) go("school", "All");
+                    if (weekly && draft.kind === kind) {
+                      if (!draft.date) go(kind, "All");
                       else if (!week.includes(draft.date))
                         changeWeek(draft.date);
                     }
@@ -2008,11 +1977,11 @@ export default function Workspace() {
                         edit({
                           ...draft,
                           kind: k,
-                          stage: stages[k][0],
-                          repeat: blank(k).repeat,
+                          ...switchDefaults(draft, blank(draft.kind), blank(k)),
                           pickList: undefined,
                         });
                       }}
+                      icon={(id) => <TabIcon tab={definitions[id]} />}
                       options={tabs
                         .filter((k) => !isPreview(k))
                         .map((k) => ({
@@ -2021,7 +1990,7 @@ export default function Workspace() {
                         }))}
                     />
                   </label>
-                  {draft.kind === "bets" ? (
+                  {draftTab.type === "tracker" ? (
                     <label>
                       Start date
                       <input
@@ -2044,7 +2013,7 @@ export default function Workspace() {
                       />
                     </label>
                   )}
-                  {draft.kind === "school" && (
+                  {draftTab.type === "schedule" && (
                     <label>
                       Due or start time
                       <input
@@ -2144,46 +2113,47 @@ export default function Workspace() {
                   </details>
                 )}
                 {draft.pick && <PickLink pick={draft.pick} />}
-                {["tasks", "bets"].includes(draft.kind) && !draft.source && (
-                  <div className={draft.kind === "bets" ? "pair" : undefined}>
-                    <label>
-                      Repeat
-                      <Dropdown
-                        label="Repeat"
-                        value={draft.repeat}
-                        onChange={(repeat) => edit({ ...draft, repeat })}
-                        options={
-                          draft.kind === "bets"
-                            ? ["Daily", "Weekly"]
-                            : ["Never", "Daily", "Weekly"]
-                        }
-                      />
-                    </label>
-                    {draft.kind === "bets" && (
-                      <PickField
-                        list={draft.pickList}
-                        title={draft.title}
-                        change={(pickList, title) =>
-                          edit({ ...draft, pickList, title })
-                        }
-                      />
-                    )}
-                  </div>
-                )}
+                {["tasks", "tracker"].includes(draftTab.type) &&
+                  !draft.source && (
+                    <div className={draft.kind === "bets" ? "pair" : undefined}>
+                      <label>
+                        Repeat
+                        <Dropdown
+                          label="Repeat"
+                          value={draft.repeat}
+                          onChange={(repeat) => edit({ ...draft, repeat })}
+                          options={
+                            draftTab.type === "tracker"
+                              ? ["Daily", "Weekly"]
+                              : ["Never", "Daily", "Weekly"]
+                          }
+                        />
+                      </label>
+                      {draft.kind === "bets" && (
+                        <PickField
+                          list={draft.pickList}
+                          title={draft.title}
+                          change={(pickList, title) =>
+                            edit({ ...draft, pickList, title })
+                          }
+                        />
+                      )}
+                    </div>
+                  )}
                 {draft.kind === "bets" && draft.pickList != null && (
                   <PickChoices
                     list={draft.pickList}
                     change={(pickList) => edit({ ...draft, pickList })}
                   />
                 )}
-                {!!stages[draft.kind].length && (
+                {!!draftTab.stages.length && (
                   <label>
                     Stage
                     <Dropdown
                       label="Stage"
-                      value={draft.stage || stages[draft.kind][0]}
+                      value={draft.stage || draftTab.stages[0]}
                       onChange={(stage) => edit({ ...draft, stage })}
-                      options={stages[draft.kind]}
+                      options={draftTab.stages}
                     />
                   </label>
                 )}
@@ -2265,7 +2235,7 @@ export default function Workspace() {
                         checked={draft.done}
                         onChange={() => edit({ ...draft, done: !draft.done })}
                       />
-                      {draft.kind === "bets" ? "Paused" : "Completed"}
+                      {draftTab.type === "tracker" ? "Paused" : "Completed"}
                     </>
                   )}
                   <div className="grow" />
@@ -2320,75 +2290,36 @@ export default function Workspace() {
               </form>
             )}
             {modal === "custom" && (
-              <>
-                <p>
-                  Reorder subtabs within each group and choose which widgets
-                  appear on Home. Drag a widget by its grip or resize it from
-                  the bottom right.
-                </p>
-                <div className="options">
-                  <b>Workspace</b>
-                  <b>Tab</b>
-                  <b>Widget</b>
-                  <b>Order</b>
-                  {tabs.map((k, i) => (
-                    <div key={k} className="contents">
-                      <span>{tabNames[k]}</span>
-                      <input
-                        aria-label={"Show tab " + k}
-                        type="checkbox"
-                        checked={!hidden.includes(k)}
-                        onChange={() => prefs({ hidden: toggle(hidden, k) })}
-                      />
-                      {isPreview(k) ? (
-                        <span aria-label="No widget">—</span>
-                      ) : (
-                        <input
-                          aria-label={"Show widget " + k}
-                          type="checkbox"
-                          checked={!off.includes(k)}
-                          onChange={() => prefs({ off: toggle(off, k) })}
-                        />
-                      )}
-                      <div>
-                        <Tool
-                          label="Move up"
-                          disabled={groupOf(k) !== groupOf(tabs[i - 1])}
-                          onClick={() =>
-                            i && prefs({ tabs: move(tabs, k, tabs[i - 1]) })
-                          }
-                        >
-                          <ArrowUp />
-                        </Tool>
-                        <Tool
-                          label="Move down"
-                          disabled={groupOf(k) !== groupOf(tabs[i + 1])}
-                          onClick={() =>
-                            i < tabs.length - 1 &&
-                            prefs({ tabs: move(tabs, k, tabs[i + 1]) })
-                          }
-                        >
-                          <ArrowDown />
-                        </Tool>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    prefs({
-                      tabs: kinds,
-                      widgets: layout,
-                      sizes: {},
-                      hidden: [],
-                      off: [],
-                    })
+              <TabManager
+                settings={{
+                  registry,
+                  tabs,
+                  hidden,
+                  off,
+                  version: p.tabVersion || 0,
+                }}
+                start={tabStart}
+                busy={busy}
+                used={
+                  new Set([
+                    ...items.map((i) => i.kind),
+                    ...views.map((v) => v.kind),
+                  ])
+                }
+                save={async (next, created) => {
+                  if (!(await api("tabs", next))) return false;
+                  setForward([]);
+                  if (created) go(created);
+                  else if (
+                    !home &&
+                    !next.registry.tabs.some((t) => t.id === kind)
+                  ) {
+                    filterBy(start);
+                    select("");
                   }
-                >
-                  Reset layout
-                </Button>
-              </>
+                  return true;
+                }}
+              />
             )}
             {modal === "save" && (
               <form

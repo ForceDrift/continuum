@@ -2,7 +2,7 @@
 import { Check, Plus } from "lucide-react";
 import { courseCode } from "../lib/academics.mjs";
 import { displayTime, pastDue } from "../lib/academic-dates.mjs";
-import { modules } from "../lib/model.mjs";
+import { modules, isTracker, itemLabel } from "../lib/model.mjs";
 import { betDetails } from "../lib/bet-picks.mjs";
 import { PickLink, type Pick } from "./bet-picks";
 import { formatDateRange } from "./date-range-picker";
@@ -57,7 +57,8 @@ type StackItem = {
   title: string;
   date: string;
   endDate?: string;
-  kind: keyof typeof modules;
+  kind: string;
+  sourceKind?: string;
   done: boolean;
   source?: string;
   pick?: Pick;
@@ -102,16 +103,19 @@ export function TodoStack<T extends StackItem>({
   const complete = rows.filter((item) => item.done).length;
   const current = week.includes(today);
   function entry(item: T, date: string, showDate = false) {
-    const bet = item.kind === "bets" || !!item.source;
-    const { title, pick } =
-      item.kind === "bets" ? betDetails(item, date) : item;
+    const bet = isTracker(item) || !!item.source;
+    const { title, pick } = isTracker(item) ? betDetails(item, date) : item;
     const label = bet
-      ? modules.bets
+      ? item.source
+        ? item.sourceKind && item.sourceKind !== "bets"
+          ? item.tag
+          : modules.bets
+        : itemLabel(item)
       : item.kind === "school"
         ? courseCode(item.tag) || item.tag || "Assignment"
         : item.kind === "tasks"
           ? item.tag
-          : modules[item.kind];
+          : itemLabel(item);
     const hasRange = !!item.endDate && item.endDate > item.date;
     const late =
       item.kind === "school" && !hasRange
@@ -135,7 +139,7 @@ export function TodoStack<T extends StackItem>({
         <button
           className={styles.open}
           onClick={() => open(item)}
-          title={item.kind === "bets" ? "Edit recurring bet" : item.title}
+          title={isTracker(item) ? "Edit recurring item" : item.title}
         >
           <strong>{title}</strong>
           {!!item.checks.length && (

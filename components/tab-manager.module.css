@@ -1,0 +1,222 @@
+.manager,
+.editor {
+  min-width: 0;
+}
+.tools,
+.order,
+.name,
+.preview,
+.picker,
+.picker div,
+.icon {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 46px 46px 64px;
+  align-items: center;
+  min-height: 34px;
+}
+.line > :not(:first-child) {
+  justify-self: center;
+}
+.group {
+  background: var(--hover);
+  margin: 6px 0 3px;
+  border-radius: 7px;
+  font-weight: 560;
+}
+.group .name {
+  grid-column: span 2;
+  padding-left: 8px;
+}
+.order {
+  gap: 0;
+}
+.name {
+  overflow: hidden;
+  padding: 7px 0 7px 22px;
+  border-radius: 5px;
+}
+.name span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.name > svg {
+  opacity: 0;
+  width: 12px;
+  color: var(--muted);
+}
+.name:hover > svg,
+.name:focus-visible > svg {
+  opacity: 1;
+}
+.name:hover {
+  background: var(--hover);
+}
+.icon {
+  display: inline-flex;
+  vertical-align: middle;
+  flex: none;
+}
+.icon svg {
+  color: inherit !important;
+}
+.reset {
+  margin-top: 16px;
+}
+.manager small,
+.editor small,
+.picker > span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.editor small {
+  white-space: normal;
+  font-weight: 400;
+}
+.preview {
+  background: var(--hover);
+  padding: 12px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.preview svg {
+  width: 20px;
+  height: 20px;
+}
+.picker {
+  align-items: flex-start;
+}
+.picker > span {
+  min-width: 50px;
+  padding-top: 6px;
+}
+.picker div {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.picker button {
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+}
+.picker button:hover {
+  background: var(--hover);
+}
+.picker button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+.picker i {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+.defaults {
+  border-block: 1px solid var(--line);
+  padding: 11px 0;
+}
+.defaults summary {
+  cursor: pointer;
+  font-weight: 540;
+}
+.defaults > div {
+  margin: 12px 0;
+}
+.editor label {
+  min-width: 0;
+}
+@media (max-width: 480px) {
+  .line {
+    grid-template-columns: minmax(0, 1fr) 36px 36px 60px;
+  }
+  .name {
+    padding-left: 5px;
+    gap: 5px;
+  }
+  .name > svg {
+    display: none;
+  }
+}
+.board {
+  display: flex;
+  gap: 12px;
+  overflow: auto;
+  padding-bottom: 18px;
+  min-height: 260px;
+}
+.column {
+  flex: 1 0 225px;
+  border: 1px solid var(--line);
+  background: var(--hover);
+  border-radius: 12px;
+  padding: 8px;
+  min-width: 0;
+}
+.column[data-over="true"] {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+.columnTitle,
+.card small {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  color: var(--muted);
+}
+.columnTitle {
+  padding-left: 6px;
+}
+.columnTitle strong {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.columnTitle button {
+  margin-left: auto;
+  flex: none;
+}
+.card {
+  background: var(--canvas);
+  border-radius: 9px;
+  padding: 11px;
+  box-shadow: 0 1px 4px #0001;
+  border: 1px solid var(--line);
+  margin-top: 7px;
+  cursor: grab;
+}
+.card > button {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.card small {
+  font-size: 12px;
+  margin-top: 5px;
+}
+.card small:empty {
+  display: none;
+}
+.card small svg {
+  width: 13px;
+}
+.card :global(.picker) {
+  height: 28px;
+  font-size: 12px;
+  margin-top: 12px;
+}
+
+.editor :global(.actions) {
+  position: sticky;
+  bottom: -23px;
+  background: var(--canvas);
+  padding: 10px 0 16px;
+  margin: 0 0 -16px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}

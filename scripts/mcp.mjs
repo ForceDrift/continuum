@@ -3,13 +3,31 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { fileURLToPath } from "node:url";
 process.chdir(fileURLToPath(new URL("../", import.meta.url)));
-const { snapshot, change, runJobs } = await import("../lib/store.mjs");
-const { modules, day } = await import("../lib/model.mjs");
+const { snapshot, change, runJobs, workspaceTabs } = await import(
+  "../lib/store.mjs"
+);
+const { day } = await import("../lib/model.mjs");
 const server = new McpServer({ name: "continuum", version: "1.0.0" });
 const result = (value) => ({
   content: [{ type: "text", text: JSON.stringify(value ?? null) }],
 });
-const kind = z.enum(Object.keys(modules));
+const kind = z
+  .string()
+  .refine((id) => Object.hasOwn(workspaceTabs(), id))
+  .describe("Workspace tab ID from list_tabs");
+server.registerTool(
+  "list_tabs",
+  { description: "List workspace tabs and their stage names", inputSchema: {} },
+  () =>
+    result(
+      Object.values(workspaceTabs()).map(({ id, label, type, stages }) => ({
+        id,
+        label,
+        type,
+        stages,
+      })),
+    ),
+);
 server.registerTool(
   "list_items",
   {
@@ -30,6 +48,8 @@ const fields = {
   stage: z.string().optional(),
   title: z.string().min(1),
   date: z.string().optional().describe("YYYY-MM-DD"),
+  endDate: z.string().optional().describe("YYYY-MM-DD"),
+  dueTime: z.string().optional().describe("Schedule time as HH:mm"),
   notes: z.string().optional(),
   tag: z.string().optional(),
   priority: z.enum(["High", "Normal", "Low"]).optional(),

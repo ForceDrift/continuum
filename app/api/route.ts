@@ -1,3 +1,4 @@
+import { TabError } from "../../lib/tab-settings.mjs";
 import { assist } from "../../lib/assistant.mjs";
 import { AgentError, testAgent } from "../../lib/course-agent.mjs";
 import {
@@ -47,6 +48,8 @@ export async function POST(request: Request) {
     const state = snapshot();
     return Response.json({ ...state, ...academicSnapshot(state.items) });
   } catch (error) {
+    if (error instanceof TabError)
+      return Response.json({ error: error.message }, { status: 400 });
     if (error instanceof AgentError)
       return Response.json({ error: error.message }, { status: error.status });
     if (error instanceof Error && error.message === "Note changed") {

@@ -7,7 +7,7 @@ import {
   Link2,
   Settings2,
 } from "lucide-react";
-import { stages } from "../lib/model.mjs";
+
 import {
   countOutgoingLinks,
   extractBacklinks,
@@ -19,7 +19,7 @@ import styles from "./notes.module.css";
 
 export type NoteItem = {
   id: string;
-  kind: keyof typeof stages;
+  kind: string;
   title: string;
   notes: string;
   noteFile?: string;
@@ -53,6 +53,7 @@ function excerpt(value: string) {
 export function NoteCards<T extends NoteItem>({
   items,
   allNotes,
+  stages,
   query = "",
   open,
   details,
@@ -62,6 +63,7 @@ export function NoteCards<T extends NoteItem>({
 }: {
   items: T[];
   allNotes?: T[];
+  stages: string[];
   query?: string;
   open: (item: T, source: HTMLElement) => void;
   details: (item: T) => void;
@@ -75,8 +77,8 @@ export function NoteCards<T extends NoteItem>({
   return (
     <div className={styles.cards}>
       {items.map((item) => {
-        const stage = item.stage || stages[item.kind][0];
-        const progress = (stages[item.kind] as string[]).indexOf(stage);
+        const stage = item.stage || stages[0];
+        const progress = stages.indexOf(stage);
         const matchSnippet = query.trim()
           ? findMatchSnippet(item.notes, query)
           : "";

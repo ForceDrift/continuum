@@ -16,6 +16,14 @@ Open a project, research topic, or talk to write notes in Markdown. Your notes a
 
 University of Guelph students can [connect CourseLink](docs/courselink.md) to import deadlines and match in-person labs to their WebAdvisor timetable.
 
+## Customize tabs
+
+Use **+** beside **Workspace** to add a tab. Open **Customize tabs** with the sliders beside it to create groups, move or rename tabs, and choose which tabs and Home widgets to show. Select a name to edit its icon, accent and defaults.
+
+Choose a **Task list** for checklists, a **Pipeline** for cards you can drag between stages, a **Notebook** for linked Markdown files, a **Recurring tracker** for daily or weekly habits, or a **Schedule** for timed events. Dated entries appear in the to-do stack. Default fields apply to new entries.
+
+Renaming or moving a tab keeps its files and saved views. A tab with items or saved views can be hidden. Only empty custom tabs can be removed or change type.
+
 ## AI assistant
 
 In **Settings → Course agent & AI assistant**, choose a provider, enter a model ID that supports JSON responses and paste your API key. **Test connection** sends a short test without saving the key. **Save agent** shares the configuration with course outline analysis. The key stays in a private, unencrypted file under `.data/private` on your Mac.

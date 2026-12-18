@@ -20,7 +20,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { modules } from "../lib/model.mjs";
+
 import { Brand } from "./brand";
 import styles from "./assistant.module.css";
 
@@ -59,7 +59,7 @@ const suggestions = [
 ];
 type Entry = {
   id: string;
-  kind: keyof typeof modules;
+  kind: string;
   title: string;
   date: string;
   done: boolean;
@@ -84,6 +84,7 @@ const empty = { turns: [], draft: "" };
 
 export function Assistant({
   visible,
+  modules,
   close,
   settings,
   agent,
@@ -92,6 +93,7 @@ export function Assistant({
   refresh,
 }: {
   visible: boolean;
+  modules: Record<string, string>;
   close: () => void;
   settings: () => void;
   agent?: { provider: string; model: string };

@@ -37,7 +37,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import dynamic from "next/dynamic";
-import { modules } from "../lib/model.mjs";
+import { itemLabel } from "../lib/model.mjs";
 import {
   extractBacklinks,
   extractMarkdownHeadings,
@@ -417,7 +417,7 @@ export function NoteEditor<T extends NoteItem>({
     if (!q) return others.slice(0, 8);
     return others
       .filter((entry) =>
-        [entry.title, entry.tag, modules[entry.kind]]
+        [entry.title, entry.tag, itemLabel(entry)]
           .filter(Boolean)
           .join(" ")
           .toLowerCase()
@@ -900,7 +900,7 @@ export function NoteEditor<T extends NoteItem>({
       >
         <div className={styles.backlinkHead}>
           <strong>{source.title}</strong>
-          <span>{modules[source.kind]}</span>
+          <span>{itemLabel(source)}</span>
         </div>
         <p>{occurrences[0]?.context}</p>
       </button>
@@ -999,7 +999,7 @@ export function NoteEditor<T extends NoteItem>({
             )}
             <FileText />
             <span className={styles.filename}>
-              {modules[item.kind]} / {item.title}.md
+              {itemLabel(item)} / {item.title}.md
             </span>
             <span
               role="status"
@@ -1320,7 +1320,7 @@ export function NoteEditor<T extends NoteItem>({
                           >
                             <span>{candidate.title}</span>
                             <small>
-                              {modules[candidate.kind]}
+                              {itemLabel(candidate)}
                               {candidate.tag ? ` · ${candidate.tag}` : ""}
                             </small>
                           </button>
