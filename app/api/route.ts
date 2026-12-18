@@ -29,7 +29,7 @@ export async function POST(request: Request) {
       }
     }
     // The local Next server stays alive. Poll the SQLite job status through read.
-    else if (["connect", "login", "run", "pages"].includes(action)) {
+    else if (["connect", "login", "run", "poll", "pages"].includes(action)) {
       void runJobs(action).catch(() => console.error("CourseLink job failed"));
     } else if (action !== "read") {
       change(action, data);

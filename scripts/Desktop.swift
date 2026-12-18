@@ -6,6 +6,7 @@ class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate {
  let window = NSWindow(contentRect: NSRect(x:0,y:0,width:1350,height:860),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
  let web = WKWebView()
  var process: Process?
+ var workspaceNavigation: WKNavigation?
  func applicationDidFinishLaunching(_ notification:Notification) {
     let menu = NSMenu()
     let appMenu = NSMenu()
@@ -22,12 +23,28 @@ class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     window.minSize=NSSize(width:960,height:640)
     window.isReleasedWhenClosed=false
     window.center()
+    web.underPageBackgroundColor = .windowBackgroundColor
     window.contentView=web
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps:true)
     web.navigationDelegate=self
-    web.loadHTMLString("<body style='font:16px system-ui;padding:48px'>Opening Continuum…</body>",baseURL:nil)
+    showLaunchScreen()
     check(0)
+ }
+ func showLaunchScreen() {
+    guard let url = Bundle.main.url(forResource:"Launch", withExtension:"html"),
+          let html = try? String(contentsOf:url, encoding:.utf8) else { return }
+    let start = Int(Date().timeIntervalSince1970 * 1000)
+    let clock = WKUserScript(source:"window.continuumLaunchTime = \(start);",
+                             injectionTime:.atDocumentStart, forMainFrameOnly:true)
+    web.configuration.userContentController.addUserScript(clock)
+    web.loadHTMLString(html, baseURL:address)
+ }
+ func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    if navigation === workspaceNavigation {
+       workspaceNavigation = nil
+       webView.configuration.userContentController.removeAllUserScripts()
+    }
  }
  func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
     if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url, url.scheme == "https" {
@@ -44,7 +61,7 @@ class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     URLSession.shared.dataTask(with:request){data,_,_ in
        DispatchQueue.main.async {
           if let data=data,String(decoding:data,as:UTF8.self)=="continuum-ready" {
-             self.web.load(URLRequest(url:self.address))
+             self.workspaceNavigation = self.web.load(URLRequest(url:self.address))
              return
           }
           if attempt==0 {
@@ -69,7 +86,7 @@ class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate {
  }
  func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool{
    window.makeKeyAndOrderFront(nil)
-   if process?.isRunning == false {check(0)}
+   if process?.isRunning == false {showLaunchScreen();check(0)}
    return true
  }
  func applicationWillTerminate(_ notification:Notification){

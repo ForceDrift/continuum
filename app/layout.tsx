@@ -1,4 +1,5 @@
 import "./globals.css";
+import { launchCSS, launchLogo, launchScript } from "../lib/launch.mjs";
 import { themeCSS, themes } from "../lib/themes";
 export const metadata = {
   title: "Continuum",
@@ -9,14 +10,22 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" data-theme="Default" suppressHydrationWarning>
       <head>
-        <style dangerouslySetInnerHTML={{ __html: themeCSS }} />
+        <style dangerouslySetInnerHTML={{ __html: themeCSS + launchCSS }} />
         <script
           dangerouslySetInnerHTML={{
-            __html: `try {const theme = localStorage.getItem("continuum.theme"); if (${JSON.stringify(themes)}.includes(theme)) document.documentElement.dataset.theme = theme} catch {}`,
+            __html: launchScript(themes),
           }}
         />
       </head>
-      <body>{children}</body>
+      <body>
+        <div
+          className="launch-screen"
+          role="status"
+          aria-label="Opening Continuum"
+          dangerouslySetInnerHTML={{ __html: launchLogo }}
+        />
+        {children}
+      </body>
     </html>
   );
 }

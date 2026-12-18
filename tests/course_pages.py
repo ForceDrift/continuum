@@ -16,10 +16,29 @@ class CoursePages(unittest.TestCase):
             "CIS*1910*01\nWaitlisted",
         ]
         self.assertEqual(pages["registered"](blocks, "Fall 2026"), [
-            dict(course="CIS1300", section="0102", term="F26", labs=["Lab Mon 2:30 PM"])
+            dict(course="CIS1300", section="0102", term="F26", labs=["Lab Mon 2:30 PM"],
+                 meetings=[dict(weekday=1, start="14:30", end="15:20")])
         ])
         self.assertFalse(pages["registered"](blocks, "Fall 2026 Winter 2027"))
         self.assertFalse(pages["registered"](["Registered CIS*1300*01 CIS*1300*02"], "F26"))
+
+    def test_wrapped_labs(self):
+        rows = pages["registered"]([
+            "CIS*1300-0102\nRegistered\nLEC Tue 9:00 AM\nLAB\nTh\n2:30 PM - 3:20 PM\nREYN 1101\n09/08/2026 - 12/04/2026",
+        ], "Fall 2026")
+        self.assertEqual(rows[0]["meetings"], [
+            {"weekday": 4, "start": "14:30", "end": "15:20", "room": "REYN 1101",
+             "from": "2026-09-08", "until": "2026-12-04"}
+        ])
+
+    def test_time_and_location_columns_keep_the_lab_slot(self):
+        rows = pages["registered"]([
+            "CIS*1300-0102\nRegistered\nTimes\nM W F 9:00 AM - 10:00 AM\n09/08/2026 - 12/04/2026\n"
+            "T 11:30 AM - 12:20 PM\n09/08/2026 - 12/04/2026\nLocations\nROZH 101 (LEC)\nREYN 1101 (LAB)"
+        ], "2026 Fall")
+        self.assertEqual(rows[0]["meetings"], [
+            {"weekday": 2, "start": "11:30", "end": "12:20", "from": "2026-09-08", "until": "2026-12-04"}
+        ])
 
     def test_outline_navigation(self):
         frame = Mock(url="https://courselink.uoguelph.ca/d2l/home/1")

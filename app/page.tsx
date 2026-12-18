@@ -967,7 +967,11 @@ export default function Workspace() {
     samples: "Remove example items?",
   };
   return (
-    <div className={"shell " + (small ? "small" : "")}>
+    <div
+      className={"shell " + (small ? "small" : "")}
+      data-ready={loaded || error ? "" : undefined}
+      inert={!loaded && !error}
+    >
       {mobile && drawer && (
         <button
           className="scrim"
@@ -1330,9 +1334,7 @@ export default function Workspace() {
                   })}
               </span>
             </div>
-            {!loaded ? (
-              <p>Opening your workspace…</p>
-            ) : home ? (
+            {!loaded ? null : home ? (
               cards.length ? (
                 <div className="gridwrap">{cards}</div>
               ) : off.length === widgets.length ||
@@ -2059,8 +2061,8 @@ export default function Workspace() {
                 <h3>Scheduled updates</h3>
                 <p>
                   While the local server runs, it checks daily bets every minute
-                  and imports CourseLink updates daily at 6 AM, catching up on
-                  startup.
+                  and polls CourseLink every five minutes. The daily review runs
+                  at 6 AM or when you reopen Continuum.
                 </p>
                 <p>
                   {state.lastRun
@@ -2070,7 +2072,7 @@ export default function Workspace() {
                 </p>
                 <Button
                   disabled={busy || state.syncing}
-                  onClick={() => api("run")}
+                  onClick={() => api(state.bright ? "poll" : "run")}
                 >
                   <RefreshCw />
                   {busy || state.syncing ? "Refreshing…" : "Run updates now"}

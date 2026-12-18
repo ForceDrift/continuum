@@ -63,7 +63,7 @@ server.registerTool(
     inputSchema: {},
   },
   async () => {
-    await runJobs();
+    await runJobs(snapshot().bright ? "poll" : "run");
     return result(snapshot().sync);
   },
 );

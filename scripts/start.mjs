@@ -22,7 +22,7 @@ createServer((req, res) => {
 }).listen(port, hostname, () => {
   schedule([
     { cron: "* * * * *", run: tick },
-    // SQLite limits imports to one per 6 AM window and permits transient retries.
-    { cron: "*/30 * * * *", run: () => runJobs("daily") },
+    // The first import after 6 AM also reviews outlines and the timetable.
+    { cron: "*/5 * * * *", run: () => runJobs("scheduled") },
   ]);
 });

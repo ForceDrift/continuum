@@ -1,0 +1,95 @@
+.launch-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  background: var(--canvas);
+  color: var(--ink);
+  --elapsed: var(--launch-elapsed, 0ms);
+  --hold: max(0ms, 660ms - var(--elapsed));
+}
+.launch-screen svg {
+  width: 68px;
+  height: 68px;
+  overflow: visible;
+  fill: currentColor;
+}
+.launch-screen path {
+  transform-box: view-box;
+  transform-origin: center;
+  --step: 0;
+}
+.launch-screen path:nth-of-type(2) {
+  --step: 1;
+}
+.launch-screen path:nth-of-type(3) {
+  --step: 2;
+}
+.launch-screen path:nth-of-type(4) {
+  --step: 3;
+}
+.launch-screen path:nth-of-type(5) {
+  --step: 4;
+}
+.launch-screen path:nth-of-type(6) {
+  --step: 5;
+}
+
+body:has(.shell[data-ready]) .launch-screen {
+  visibility: hidden;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .launch-screen {
+    transition:
+      opacity 230ms ease-out var(--hold),
+      visibility 0s linear calc(var(--hold) + 230ms);
+  }
+  .launch-screen svg {
+    transition: transform 230ms ease-in var(--hold);
+  }
+  body:has(.shell[data-ready]) .launch-screen svg {
+    transform: scale(0.84);
+  }
+  .launch-screen path {
+    animation:
+      assemble-blade 460ms cubic-bezier(0.22, 0.8, 0.22, 1)
+        calc(36ms * var(--step) - var(--elapsed)) backwards,
+      trace-blade 1620ms ease-in-out
+        calc(700ms + 105ms * var(--step) - var(--elapsed)) infinite;
+  }
+  body:has(.shell[data-ready]) .launch-screen path {
+    animation-play-state: running, paused;
+  }
+}
+@keyframes assemble-blade {
+  from {
+    transform: rotate(-58deg) scale(0.35);
+    opacity: 0;
+    fill: var(--highlight);
+  }
+  30% {
+    fill: color-mix(in srgb, var(--highlight) 74%, currentColor);
+  }
+  72% {
+    transform: rotate(3deg) scale(1.06);
+    opacity: 1;
+    fill: currentColor;
+  }
+  to {
+    transform: rotate(0deg) scale(1);
+  }
+}
+@keyframes trace-blade {
+  0%,
+  38%,
+  100% {
+    transform: scale(1);
+    fill: currentColor;
+  }
+  16% {
+    transform: scale(1.12);
+    fill: color-mix(in srgb, var(--highlight) 78%, currentColor);
+  }
+}

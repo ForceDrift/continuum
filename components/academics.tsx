@@ -5,7 +5,11 @@ import { campusClock, displayTime } from "../lib/academic-dates.mjs";
 import { Dropdown } from "./ui/select";
 import { Button } from "./ui/button";
 import { day } from "../lib/model.mjs";
-import type { academicDetails } from "../lib/academics.mjs";
+import {
+  type academicDetails,
+  courseCode,
+  courseTerm,
+} from "../lib/academics.mjs";
 
 export type Details = ReturnType<typeof academicDetails>;
 export type Assignment = {
@@ -37,6 +41,16 @@ export type CourseState = {
     term: string;
     section: string;
     labs: string[];
+    manual?: boolean;
+    meetings?: {
+      weekday: number;
+      start: string;
+      end?: string;
+      from?: string;
+      until?: string;
+      room?: string;
+      skip?: string[];
+    }[];
   }[];
   syncing?: boolean;
   agent?: { provider: string; model: string; section: string };
@@ -49,6 +63,7 @@ export type CourseState = {
       outlineFound?: boolean;
       section?: string;
     }[];
+    reviewedAt?: number;
     needsLogin?: boolean;
     message?: string;
     warning?: string;
@@ -181,8 +196,8 @@ export function CourseAgent({
         {agent
           ? agent.provider + " · " + agent.model + " saved. "
           : "Optional. "}
-        Analyze course outlines and announcements for recurring labs, readings
-        and external deadlines.
+        Analyze changed course outlines for recurring labs, readings and
+        external deadlines.
       </p>
       <form
         onSubmit={async (e) => {
@@ -239,10 +254,9 @@ export function CourseAgent({
           />
         </label>
         <small>
-          Saving allows Continuum to send selected course text and section
-          details to this provider on sync. API charges may apply. The key is
-          saved in a private, unencrypted file on this Mac. Check inferred dates
-          against CourseLink.
+          Saving allows Continuum to send outline text, section and lab times to
+          this provider. API charges may apply. The key is saved in a private,
+          unencrypted file on this Mac. Check inferred dates against CourseLink.
         </small>
         <div className="actions">
           <Button disabled={busy || state.syncing}>Save agent</Button>
@@ -262,6 +276,157 @@ export function CourseAgent({
         </div>
       </form>
     </div>
+  );
+}
+const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function LabSchedule({
+  state,
+  api,
+  busy,
+}: {
+  state: CourseState;
+  api: Action;
+  busy: boolean;
+}) {
+  const courses =
+    state.sync?.courses?.filter(
+      (c) => courseCode(c.name) && courseTerm(c.name),
+    ) || [];
+  const [selected, select] = useState("");
+  const [message, setMessage] = useState("");
+  const course = courses.find((c) => c.name === selected) || courses[0];
+  if (!course) return null;
+  const name = course.name;
+  const term = courseTerm(name);
+  const current = state.timetable?.find(
+    (r) => r.course === courseCode(name) && r.term === term,
+  );
+  const slot = current?.meetings?.[0];
+  // WebAdvisor may report the term boundaries instead of the lab weekdays.
+  function labDate(value: string | undefined, direction: number) {
+    if (!slot || !value) return;
+    const offset = slot.weekday - new Date(value + "T12:00Z").getUTCDay();
+    return day((offset + direction * 7) % 7, value + "T12:00");
+  }
+  return (
+    <details className="course-report">
+      <summary>Set a weekly lab schedule</summary>
+      <small>
+        Use this if WebAdvisor misses a lab. Your dates override the timetable
+        for this course and term.
+      </small>
+      <form
+        key={name + !!current?.manual}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const data = Object.fromEntries(
+            new FormData(e.currentTarget),
+          ) as Record<string, string>;
+          const skip = data.skip
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+          if (
+            await api("labSchedule", {
+              ...data,
+              name,
+              skip,
+              end: data.end || undefined,
+            })
+          )
+            setMessage("Lab schedule saved.");
+          else
+            setMessage(
+              "Check that all dates fall on the same weekday in this term.",
+            );
+        }}
+      >
+        <Dropdown
+          label="Lab course"
+          value={name}
+          options={courses.map((c) => ({
+            value: c.name,
+            label: courseCode(c.name) + " · " + courseTerm(c.name),
+          }))}
+          onChange={(v) => {
+            select(v);
+            setMessage("");
+          }}
+        />
+        <div className="agent-fields">
+          <label>
+            Section
+            <input
+              required
+              name="section"
+              maxLength={6}
+              defaultValue={current?.section}
+              placeholder="0102"
+            />
+          </label>
+          <label>
+            Room
+            <input name="room" defaultValue={slot?.room} />
+          </label>
+          <label>
+            First lab
+            <input
+              type="date"
+              required
+              name="from"
+              defaultValue={labDate(slot?.from, 1)}
+            />
+          </label>
+          <label>
+            Last lab
+            <input
+              type="date"
+              required
+              name="until"
+              defaultValue={labDate(slot?.until, -1)}
+            />
+          </label>
+          <label>
+            Start (ET)
+            <input
+              type="time"
+              required
+              name="start"
+              defaultValue={slot?.start}
+            />
+          </label>
+          <label>
+            End (ET)
+            <input type="time" name="end" defaultValue={slot?.end} />
+          </label>
+        </div>
+        <label>
+          Skip dates (comma separated)
+          <input
+            name="skip"
+            placeholder="YYYY-MM-DD"
+            defaultValue={slot?.skip?.join(", ")}
+          />
+        </label>
+        <div className="actions">
+          <Button disabled={busy}>Save schedule</Button>
+          {current?.manual && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={async () => {
+                if (await api("labSchedule", { name, remove: true }))
+                  setMessage("Override removed.");
+              }}
+            >
+              Remove override
+            </Button>
+          )}
+        </div>
+        {message && <small role="status">{message}</small>}
+      </form>
+    </details>
   );
 }
 export function CourseSettings({
@@ -317,7 +482,10 @@ export function CourseSettings({
       )}
       {connected && (
         <p>
-          Daily at 6 AM local time · {bright ? "Brightside" : "Calendar only"} ·
+          {bright
+            ? "CourseLink every 5 minutes · Outline review at 6 AM"
+            : "Calendar daily at 6 AM"}{" "}
+          ·
           {state.background
             ? "Runs even when Continuum is closed."
             : "Catches up when you reopen Continuum."}
@@ -327,18 +495,19 @@ export function CourseSettings({
         <section className="course-pages">
           <h3>Course outlines & WebAdvisor</h3>
           <p>
-            Sign in to WebAdvisor, select a term and choose{" "}
+            In WebAdvisor, open Student Planning, select your term and expand
+            the registered meeting details. Choose{" "}
             <strong>Use this timetable</strong>. Sign in to CourseLink if
             prompted.
           </p>
           <small>
-            Daily scans reuse a separate local browser. Your agent receives
-            selected course text and matching registered sections and lab times.
+            Each dated lab gets a checkbox at its scheduled start time. Daily
+            scans reuse this browser. Only changed outlines need the agent.
           </small>
           {!!state.timetable?.length && (
             <details className="course-report">
               <summary>
-                {state.timetable.length} registered{" "}
+                {state.timetable.length} saved{" "}
                 {state.timetable.length === 1 ? "section" : "sections"}
               </summary>
               {state.timetable.map((row) => (
@@ -346,7 +515,25 @@ export function CourseSettings({
                   <span>
                     {row.course} · {row.term} · Section {row.section}
                   </span>
-                  {row.labs.length > 0 && <small>{row.labs.join(" · ")}</small>}
+                  {row.meetings?.length ? (
+                    row.meetings.map((slot, i) => (
+                      <small key={i}>
+                        {row.manual ? "Manual" : "WebAdvisor"} ·{" "}
+                        {weekdays[slot.weekday]} {displayTime(slot.start)}
+                        {slot.end && " – " + displayTime(slot.end)}
+                        {slot.room && " · " + slot.room} ·{" "}
+                        {slot.from && slot.until
+                          ? slot.from + " to " + slot.until
+                          : "Check date range"}
+                        {!!slot.skip?.length &&
+                          " · Skips " + slot.skip.join(", ")}
+                      </small>
+                    ))
+                  ) : (
+                    <small>
+                      {row.labs.join(" · ") || "No lab times detected"}
+                    </small>
+                  )}
                 </div>
               ))}
             </details>
@@ -374,13 +561,8 @@ export function CourseSettings({
               </Button>
             )}
           </div>
-          {state.pagesEnabled && (
-            <small>
-              {state.agent
-                ? "Daily course page scans on"
-                : "Save an agent to start daily course page scans."}
-            </small>
-          )}
+          {state.pagesEnabled && <small>Daily timetable scans on</small>}
+          <LabSchedule state={state} api={api} busy={busy} />
         </section>
       )}
       {connected && state.canSchedule && (
@@ -412,6 +594,11 @@ export function CourseSettings({
           <p>
             {sync.count} events · Last import{" "}
             {new Date(sync.time).toLocaleString()}
+            {bright && sync.reviewedAt && (
+              <small>
+                Last full sync {new Date(sync.reviewedAt).toLocaleString()}
+              </small>
+            )}
           </p>
         )
       )}
@@ -428,7 +615,7 @@ export function CourseSettings({
               <span>{c.name}</span>
               <small>
                 {c.count} {c.count === 1 ? "deadline" : "deadlines"}
-                {state.agent ? " · " + c.documents + " materials analyzed" : ""}
+                {state.agent ? " · " + c.documents + " outlines analyzed" : ""}
                 {state.pagesEnabled && c.section && " · Section " + c.section}
                 {state.pagesEnabled &&
                   (c.outline
@@ -516,10 +703,23 @@ export function CourseSettings({
       {connected && (!replacing || bright) && (
         <div className="actions">
           <Button onClick={assignments}>View assignments</Button>
-          <Button disabled={busy} variant="outline" onClick={() => api("run")}>
+          <Button
+            disabled={busy}
+            variant="outline"
+            onClick={() => api(bright ? "poll" : "run")}
+          >
             <RefreshCw />
             Sync now
           </Button>
+          {bright && state.agent && (
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => api("run")}
+            >
+              Review outlines
+            </Button>
+          )}
           {bright ? (
             <Button
               disabled={busy}

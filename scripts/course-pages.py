@@ -1,5 +1,6 @@
 """Read only the selected WebAdvisor timetable and CourseLink outline links."""
 import json
+from datetime import datetime
 import re
 import sys
 import time
@@ -12,15 +13,93 @@ from playwright.sync_api import sync_playwright, Error as BrowserError
 ADVISOR = "https://colleague-ss.uoguelph.ca"
 COURSELINK = "https://courselink.uoguelph.ca"
 OUTLINE = re.compile(r"\b(?:course\s*outline[s]?|syllab(?:us|i)|course\s*syllabus)\b", re.I)
-COURSE = re.compile(r"\b([A-Z]{2,5})\s*\*?\s*(\d{4})\s*[*-]\s*([A-Z0-9]{2,6})\b", re.I)
+COURSE = re.compile(r"\b([A-Z]{2,5})\s*\*?\s*(\d{4})\s*[*-]\s*([A-Z0-9]{1,6})\b", re.I)
 TERM = re.compile(r"\b(Fall|Winter|Summer)\s+(20\d\d)\b|\b([FWS])(\d\d)\b", re.I)
-LAB = re.compile(r"\b(?:lab(?:oratory)?|tutorial|seminar|practicum|IP\s*labs?)\b", re.I)
-DAYS = re.compile(r"\b(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?|M|T|W|Th|F)\b", re.I)
+LAB = re.compile(r"\b(?:labs?|laboratory|IP[ -]*labs?)\b", re.I)
+DAYS = re.compile(r"\b(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?|M|T|W|Th|R|F)\b", re.I)
 TIME = re.compile(r"\b(?:[01]?\d|2[0-3]):[0-5]\d\s*(?:AM|PM)?", re.I)
+
+
+DATE = re.compile(r"\b(?:20\d\d[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]20\d\d|[A-Za-z]{3,9} \d{1,2},? 20\d\d|\d{1,2} [A-Za-z]{3,9} 20\d\d)\b")
+MEETING = re.compile(r"\b(?:labs?|laboratory|IP[ -]*labs?|lecture|lec|tutorial|seminar|practicum|exam)\b", re.I)
+WEEKDAYS = (("sun",), ("mon","m"), ("tue","t"), ("wed","w"), ("thu","th","r"), ("fri","f"), ("sat",))
+
+
+def date_range(text, term):
+    dates = DATE.findall(text)
+    if len(dates) != 2:
+        return {}
+    start, end = {"F": (8, 12), "W": (1, 5), "S": (4, 9)}[term[0]]
+    options = set()
+    for fmt in ("%Y-%m-%d", "%m-%d-%Y", "%d-%m-%Y", "%b %d %Y", "%B %d %Y", "%d %b %Y", "%d %B %Y"):
+        try:
+            a, b = [datetime.strptime(d.replace("/", "-").replace(",", ""), fmt).date() for d in dates]
+        except ValueError:
+            continue
+        if a.year == b.year == 2000 + int(term[1:]) and start <= a.month <= b.month <= end and a <= b:
+            options.add((a.isoformat(), b.isoformat()))
+    if len(options) != 1:
+        return {}
+    first, last = options.pop()
+    return {"from": first, "until": last}
+
+
+def lab_meetings(block, term):
+    # Keep the time paired with its meeting type, even across table cells.
+    common = date_range(block, term)
+    labels = list(MEETING.finditer(block))
+    if not labels:
+        return
+    # Some views put each meeting type after its time. Others render the
+    # Times and Locations columns separately, with one type per time range.
+    time_rows = [line for line in block.splitlines() if DAYS.search(line) and TIME.search(line)]
+    trailing = bool(TIME.search(block[:labels[0].start()]))
+    columns = trailing and len(time_rows) == len(labels) and len(time_rows) > 1 and not TIME.search(block[labels[0].end():])
+    if columns:
+        ranges = [date_range(line, term) for line in block.splitlines()]
+        dates = [r for r in ranges if r]
+        if dates and all(r == dates[0] for r in dates):
+            common = dates[0]
+    for i, label in enumerate(labels):
+        if not LAB.fullmatch(label.group()):
+            continue
+        if columns:
+            line = time_rows[i]
+        elif trailing:
+            line = block[labels[i-1].end() if i else 0:label.start()]
+        else:
+            line = block[label.end():labels[i+1].start() if i+1 < len(labels) else None]
+        if re.search(r"\b(?:remote|online|virtual|asynchronous)\b", line, re.I):
+            continue
+        clocks = TIME.findall(line)
+        days = DAYS.findall(line.split(":")[0])
+        if not clocks or len(clocks)>2 or not days:
+            continue
+        times = []
+        for clock in clocks[:2]:
+            value = clock.strip().upper().replace(" ", "")
+            try:
+                times.append(datetime.strptime(value, "%I:%M%p" if value.endswith("M") else "%H:%M").strftime("%H:%M"))
+            except ValueError:
+                break
+        if not times:
+            continue
+        slot = {"start": times[0], **(date_range(line, term) or common)}
+        if len(times) == 2 and times[1] > times[0]:
+            slot["end"] = times[1]
+        room = re.search(r"\b(?:Room|Location)[: ]+([^\n\t]{1,80})|\b([A-Z]{2,6}[- ]\d{2,4}[A-Z]?)\b", line)
+        if room:
+            slot["room"] = (room[1] or room[2]).strip()
+        for day in days:
+            index = next((i for i, names in enumerate(WEEKDAYS) if day[:3].lower() in names), None)
+            if index is not None:
+                yield " ".join([label.group(), day, clocks[0].strip()]), dict(slot, weekday=index)
 
 
 def registered(blocks, heading):
     # No raw timetable, names, student numbers or account pages leave this process.
+    if not TERM.search(heading):
+        heading = re.sub(r"\b(20\d\d)\s+(Fall|Winter|Summer)\b",r"\2 \1",heading,flags=re.I)
     terms = {(a[:1] or c).upper() + (b[-2:] or d) for a, b, c, d in TERM.findall(heading)}
     if len(terms) != 1:
         return []
@@ -36,47 +115,57 @@ def registered(blocks, heading):
         key = (dept + number, section)
         row = found.setdefault(key, dict(course=key[0], section=section,
                                          term=next(iter(terms)), labs=[]))
-        # Only attach a meeting when its own row says lab/tutorial.
-        for line in block.splitlines():
-            match, weekday, clock = LAB.search(line), DAYS.search(line), TIME.search(line)
-            if match and weekday and clock:
-                meeting = " ".join([match.group(), weekday.group(), clock.group().strip()])
-                if meeting not in row["labs"]:
-                    row["labs"].append(meeting)
+        for meeting, slot in lab_meetings(block, row["term"]):
+            if meeting not in row["labs"]:
+                row["labs"].append(meeting)
+            slots = row.setdefault("meetings", [])
+            same = [m for m in slots if (m["weekday"], m["start"]) == (slot["weekday"], slot["start"])]
+            if same and "from" not in slot:
+                continue
+            for m in same:
+                if "from" not in m:
+                    slots.remove(m)
+            if slot not in slots:
+                slots.append(slot)
     return list(found.values())
 
 
 def timetable(page, interactive, terms):
-    response = page.goto(ADVISOR + "/Student/Planning/DegreePlans", wait_until="domcontentloaded")
-    if interactive and response and response.status >= 400:
+    try:
+        response = page.goto(ADVISOR + "/Student/Planning/DegreePlans", wait_until="domcontentloaded")
+    except BrowserError:
+        response = None
+    if interactive and (not response or response.status >= 400):
         page.goto(ADVISOR + "/Student", wait_until="domcontentloaded")
     deadline = time.monotonic() + (240 if interactive else 12)
     while time.monotonic() < deadline:
         if page.is_closed():
             return []
-        if page.url.lower().startswith(ADVISOR + "/student/planning/"):
+        url = urlsplit(page.url)
+        if (url.scheme == "https" and url.netloc == urlsplit(ADVISOR).netloc
+                and url.path.lower().startswith("/student") and "/account/" not in url.path.lower()):
             try:
                 data = page.evaluate(r"""() => {
                   const visible = el=>el.getClientRects().length>0;
                   const cards = new Set();
-                  for(const el of document.querySelectorAll('span,div,p,td,strong')){
-                    if(!visible(el)|| !/^Registered\b/i.test(el.innerText.trim())||el.innerText.length>100)continue;
+                  for(const el of document.querySelectorAll('span,div,p,td,strong,li,tr,b')){
+                    if(!visible(el)||el.closest('#continuum-timetable')||el.innerText.length>2400|| !/\bRegistered\b/i.test(el.innerText))continue;
                     for(let n=el;n&&n!==document.body;n=n.parentElement){
                       if(n.innerText.length>2400)break;
-                      if(/[A-Z]{2,5}\s*\*?\s*\d{4}\s*[*-]\s*[A-Z0-9]{2,6}\b/i.test(n.innerText)){
+                      if(/[A-Z]{2,5}\s*\*?\s*\d{4}\s*[*-]\s*[A-Z0-9]{1,6}\b/i.test(n.innerText)){
                         cards.add(n.innerText);
-                        // A meeting row may be a sibling of the registration header.
-                        const parent=n.parentElement;
-                        if(parent&&parent.innerText.length<2400&&/\b(lab|laboratory|tutorial)\b/i.test(parent.innerText))cards.add(parent.innerText);
+                        for(let p=n.parentElement;p&&p.innerText.length<=5000;p=p.parentElement){
+                          if(/\b(labs?|laboratory|ip[ -]?lab)\b/i.test(p.innerText))cards.add(p.innerText);
+                        }
                         break;
                       }
                     }
                   }
-                  const heads=Array.from(document.querySelectorAll('h1,h2,h3,h4,select, [aria-live], [class*="term-name"], [class*="term-title"]')).filter(visible).map(el=>el.selectedOptions?.[0]?.text || el.innerText).filter(s=>s.length<90);
+                  const heads=Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,select,[aria-live],[class*="term-name"],[class*="term-title"],[data-bind*="termName"],[class*="term-header"]')).filter(visible).map(el=>el.selectedOptions?.[0]?.text || el.innerText).filter(s=>s.length<90);
                   return {heading:heads.join(' '),blocks:[...cards],choice:window.__continuumTerm};
                 }""")
                 rows = registered(data["blocks"], data["heading"])
-                if not interactive and rows and rows[0]["term"] in terms:
+                if not interactive and rows and rows[0]["term"] in terms and (any(r["labs"] for r in rows) or deadline - time.monotonic() < 2):
                     return rows
                 if data.get("choice") == "skip":
                     return None
@@ -91,7 +180,7 @@ def timetable(page, interactive, terms):
                       panel.id='continuum-timetable';
                       panel.dataset.rows=JSON.stringify(rows);
                       panel.style.cssText='position:fixed;z-index:2147483647;bottom:24px;right:24px;background:white;color:#131313;font:14px system-ui;padding:16px;border:1px solid #ccc;border-radius:12px;box-shadow:0 3px 20px #0002;max-width:360px';
-                      panel.textContent=rows.length?'Continuum · '+rows[0].term+' · '+rows.map(r=>r.course+'*'+r.section).join(', '):'Continuum · Select your schedule term. Waiting for registered sections…';
+                      panel.textContent=rows.length?'Continuum · '+rows[0].term+' · '+rows.map(r=>r.course+'*'+r.section+(r.labs.length?' ('+r.labs.join(', ')+')':'')).join(', '):'Continuum · Open Student Planning → Plan, Schedule, Register & Drop. Select your term and expand the meeting details.';
                       const add=(text,choice)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.style.cssText='display:block;margin-top:10px;border:0;padding:8px 12px;border-radius:6px;color:white;background:#222;cursor:pointer';b.onclick=()=>window.__continuumTerm=choice;panel.append(b)};
                       if(rows.length)add('Use this timetable',rows[0].term);
                       add('Skip timetable','skip');
@@ -118,7 +207,7 @@ def allowed(url):
 
 
 def outline_links(page, nested=False):
-    links = []
+    links, pdfs = [], []
     for frame in page.frames:
         if not allowed(frame.url):
             continue
@@ -126,10 +215,18 @@ def outline_links(page, nested=False):
         for link in frame.locator("[href]:not(link),iframe[src],embed[src],object[data]").evaluate_all(
                 """els=>els.map(e=>({href:e.getAttribute('href')||e.src||e.data||'',label:[e.innerText,e.textContent,e.title,e.getAttribute('aria-label'),e.getAttribute('text'),e.getAttribute('label')].join(' ')}))"""):
             href = urljoin(frame.url, link["href"] or "")
-            if allowed(href) and (OUTLINE.search(link["label"]+" "+unquote(href).replace("_"," ").replace("-"," ")) or
-                                  nested and re.search(r"\.pdf\b|download (?:pdf|outline)", href+" "+link["label"], re.I)):
+            if not allowed(href):
+                continue
+            label = link["label"] + " " + unquote(href).replace("_", " ").replace("-", " ")
+            if OUTLINE.search(label) or (nested and re.search(r"download (?:pdf|outline)", label, re.I)):
                 if href not in links:
                     links.append(href)
+            elif nested and re.search(r"\.pdf\b", href, re.I) and href not in pdfs:
+                pdfs.append(href)
+    # An outline viewer may embed one unnamed PDF. Never follow a whole
+    # collection of unrelated PDFs from an outline's reference list.
+    if not links and len(pdfs) == 1:
+        links.extend(pdfs)
     return links[:4]
 
 

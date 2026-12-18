@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 test(
   "built Next.js route persists changes and rejects foreign origins",
   { skip: !existsSync(".next/server/app/api/route.js") },
-  async () => {
+  async (t) => {
     const dir = mkdtempSync(join(tmpdir(), "continuum-api-"));
     process.env.CONTINUUM_DATA = dir;
     try {
@@ -99,6 +99,29 @@ test(
           '" "$@"\n',
         { mode: 0o700 },
       );
+      t.mock.method(globalThis, "fetch", async (url, options) => {
+        assert.equal(options.headers.Authorization, "Bearer mock-local-token");
+        const path = new URL(url);
+        assert.equal(path.origin, "http://127.0.0.1:8765");
+        return Response.json(
+          {
+            "/api/status": { authenticated: true },
+            "/api/courses": { courses: [{ course_id: 27, name: "CIS*1300" }] },
+            "/api/deadline_digest": {
+              deadlines: [{ item_id: "one", due_at: "2031-03-02T18:00:00Z" }],
+            },
+            "/api/items": {
+              items: [
+                {
+                  course_id: 27,
+                  item_id: "one",
+                  title: "Programming assignment",
+                },
+              ],
+            },
+          }[path.pathname],
+        );
+      });
       let result = await (await call("connect")).json();
       for (let n = 0; n < 100 && result.syncing; n++) {
         await new Promise((resolve) => setTimeout(resolve, 50));
@@ -107,6 +130,26 @@ test(
       assert.equal(result.sync.count, 1, JSON.stringify(result.sync));
       assert.equal(result.items.find((i) => i.brightSource).dueTime, "13:00");
       assert.equal(result.courseSchedule.enabled, true);
+      const { POST: coursePost } = createRequire(import.meta.url)(
+        "../.next/server/app/api/courselink/route.js",
+      ).routeModule.userland;
+
+      const request = (action, origin = "http://" + host) =>
+        coursePost(
+          new Request("http://" + host + "/api/courselink", {
+            method: "POST",
+            headers: { host, origin, "content-type": "application/json" },
+            body: JSON.stringify({ action }),
+          }),
+        );
+      assert.equal((await request("read", "https://example.org")).status, 403);
+      assert.equal((await request("agent")).status, 400);
+      const local = await (await request("poll")).json();
+      assert.equal(local.connected, true);
+      assert.equal(local.events.length, 1);
+      assert.equal(local.events[0].title, "Programming assignment");
+      assert(!JSON.stringify(local).includes("mock-local-token"));
+      assert(!("items" in local || "agent" in local || "prefs" in local));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
