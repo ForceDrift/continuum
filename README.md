@@ -5,11 +5,16 @@
 <h1 align="center">Continuum</h1>
 
 <p align="center">
-  A personal dashboard for tasks, projects, habits, and deadlines.<br>
-  Stored locally on your Mac. Optional <a href="docs/courselink.md">CourseLink sync</a>.
+  A local-first Mac app for planning your week and keeping notes on your work.
 </p>
 
-![Continuum dashboard showing today’s tasks, a daily writing habit, projects, and upcoming deadlines](docs/dashboard.png)
+![Three angled Continuum dashboards in Default, Gruvbox Light, and Everforest Dark](docs/dashboard.png)
+
+Continuum brings tasks, assignments, and recurring habits into one weekly checklist. Choose which widgets appear on your dashboard, or press <kbd>&#92;</kbd> to open the to-do stack and see your week by day.
+
+Open a project, research topic, or talk to write notes in Markdown. Your notes are saved as files on your Mac, so you can also edit them in your favorite text editor.
+
+University of Guelph students can [connect CourseLink](docs/courselink.md) to import deadlines and match in-person labs to their WebAdvisor timetable.
 
 ## Install on macOS
 
