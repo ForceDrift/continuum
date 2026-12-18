@@ -5,6 +5,7 @@ import { displayTime, pastDue } from "../lib/academic-dates.mjs";
 import { modules } from "../lib/model.mjs";
 import { betDetails } from "../lib/bet-picks.mjs";
 import { PickLink, type Pick } from "./bet-picks";
+import { formatDateRange } from "./date-range-picker";
 import { todoStack } from "../lib/todo-stack.mjs";
 import { WeekPicker } from "./assignment-schedule";
 import { deadline } from "./academics";
@@ -55,6 +56,7 @@ type StackItem = {
   id: string;
   title: string;
   date: string;
+  endDate?: string;
   kind: keyof typeof modules;
   done: boolean;
   source?: string;
@@ -74,6 +76,8 @@ type Props<T extends StackItem> = {
   addBet: () => void;
   open: (item: T) => void;
   toggle: (item: T, date: string) => void;
+  hideBets?: boolean;
+  toggleBets?: () => void;
   busy: boolean;
 };
 
@@ -87,9 +91,13 @@ export function TodoStack<T extends StackItem>({
   addBet,
   open,
   toggle,
+  hideBets = false,
+  toggleBets,
   busy,
 }: Props<T>) {
-  const { days, overdue, undated } = todoStack(items, week, today);
+  const { days, overdue, undated } = todoStack(items, week, today, {
+    hideBets,
+  });
   const rows = days.flatMap((group) => group.rows);
   const complete = rows.filter((item) => item.done).length;
   const current = week.includes(today);
@@ -104,10 +112,13 @@ export function TodoStack<T extends StackItem>({
         : item.kind === "tasks"
           ? item.tag
           : modules[item.kind];
+    const hasRange = !!item.endDate && item.endDate > item.date;
     const late =
-      item.kind === "school"
+      item.kind === "school" && !hasRange
         ? pastDue(item, clock)
-        : !item.done && !!date && date < today;
+        : !item.done &&
+          !!(hasRange ? item.endDate : date) &&
+          (hasRange ? item.endDate! : date) < today;
     return (
       <div key={item.id} className={styles.row + (item.done ? " done" : "")}>
         <button
@@ -138,9 +149,13 @@ export function TodoStack<T extends StackItem>({
               {label}
             </span>
           )}
-          {(showDate || item.dueTime) && (
+          {(showDate || hasRange || item.dueTime) && (
             <time className={late ? "late" : undefined}>
-              {showDate ? deadline(item, today) : displayTime(item.dueTime)}
+              {hasRange
+                ? formatDateRange(item.date, item.endDate)
+                : showDate
+                  ? deadline(item, today)
+                  : displayTime(item.dueTime)}
             </time>
           )}
         </button>
@@ -163,16 +178,34 @@ export function TodoStack<T extends StackItem>({
       </div>
       <div className={styles.toolbar}>
         <WeekPicker week={week} current={current} change={changeWeek} />
-        {!!rows.length && (
-          <div className={styles.summary}>
-            <progress
-              value={complete}
-              max={rows.length}
-              aria-label="Week progress"
-            />
-            {complete} of {rows.length} done
-          </div>
-        )}
+        <div className={styles.toolbarRight}>
+          {toggleBets && (
+            <button
+              type="button"
+              className={styles.betToggle}
+              aria-pressed={!hideBets}
+              onClick={toggleBets}
+              title={
+                hideBets
+                  ? "Show Asymmetric Bets in To-do stack"
+                  : "Hide Asymmetric Bets from To-do stack"
+              }
+            >
+              <StackMark />
+              <span>{hideBets ? "Bets hidden" : "Asymmetric Bets"}</span>
+            </button>
+          )}
+          {!!rows.length && (
+            <div className={styles.summary}>
+              <progress
+                value={complete}
+                max={rows.length}
+                aria-label="Week progress"
+              />
+              {complete} of {rows.length} done
+            </div>
+          )}
+        </div>
       </div>
       {!!overdue.length && (
         <details className={styles.extra}>

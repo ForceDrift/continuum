@@ -98,3 +98,68 @@ test("checking a future bet persists just that day across reads and schedule cha
   change("save", { id: bet.id, done: true });
   assert.equal(snapshot().items.length, 1);
 });
+
+test("expected date ranges span matching days and hideBets filters out bets", () => {
+  const week = datesForWeek(new Date("2026-12-16T12:00"));
+  const today = "2026-12-18";
+  const items = [
+    {
+      id: "proj",
+      kind: "projects",
+      title: "Build calendar",
+      date: "2026-12-16",
+      endDate: "2026-12-18",
+      done: false,
+      priority: "Normal",
+    },
+    {
+      id: "old-range",
+      kind: "school",
+      title: "Past range",
+      date: "2026-12-01",
+      endDate: "2026-12-05",
+      done: false,
+      priority: "Normal",
+    },
+    {
+      id: "bet",
+      kind: "bets",
+      title: "Daily practice",
+      date: "2026-12-14",
+      done: false,
+      priority: "Normal",
+    },
+    {
+      id: "bet-task",
+      kind: "tasks",
+      title: "Daily practice",
+      date: "2026-12-18",
+      source: "bet",
+      done: false,
+      priority: "Normal",
+    },
+  ];
+  const withBets = todoStack(items, week, today);
+  assert.deepEqual(
+    withBets.days.map((d) => d.rows.map((i) => i.id)),
+    [
+      ["bet"],
+      ["bet"],
+      ["proj", "bet"],
+      ["proj", "bet"],
+      ["proj", "bet", "bet-task"],
+      ["bet"],
+      ["bet"],
+    ],
+  );
+  assert.deepEqual(
+    withBets.overdue.map((i) => i.id),
+    ["old-range"],
+  );
+
+  const withoutBets = todoStack(items, week, today, { hideBets: true });
+  assert.deepEqual(
+    withoutBets.days.map((d) => d.rows.map((i) => i.id)),
+    [[], [], ["proj"], ["proj"], ["proj"], [], []],
+  );
+});

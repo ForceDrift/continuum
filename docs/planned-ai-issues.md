@@ -42,3 +42,13 @@ Build on the existing Markdown files and notebook cards so projects, research, i
 - [ ] Autosave and visibly show save status. Preserve content during navigation, external file edits, and save conflicts.
 - [ ] Keep notes as portable Markdown files compatible with external editors, including Obsidian.
 - [ ] Match the selected theme and retain the minimal workspace design.
+
+## Generalizable user-defined tabs and tab types
+
+Allow any user to create, customize, and organize custom tabs and subtabs across `X` tab types (such as tasks/checklists, notebooks, staged workflows, recurring habits, or schedules) without editing source code.
+
+- [ ] Replace hardcoded module/tab maps (`modules`, `groups`, `stages`, `icons`, `shades`, `firstItems`, `layout`) with a schema-driven tab registry persisted in workspace preferences/storage.
+- [ ] Let users add new top-level groups or subtabs under existing groups from the sidebar or Customize Tabs dialog, choosing a name, parent group, icon, accent shade, and tab type.
+- [ ] Support configurable tab types (e.g., task list, staged pipeline/kanban, notebook, recurring tracker) with customizable stages and default fields per type.
+- [ ] Ensure custom tabs work seamlessly with Home dashboard widgets, To-do stack, search, saved views, and Markdown note storage.
+- [ ] Keep built-in default tabs and existing saved items backward-compatible when migrating or extending tab definitions.

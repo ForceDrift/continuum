@@ -38,6 +38,7 @@ import {
 } from "../components/bet-picks";
 import { parsePicks } from "../lib/bet-picks.mjs";
 import { StackButton, TodoStack } from "../components/todo-stack";
+import { DateRangePicker } from "../components/date-range-picker";
 import { AssistantButton } from "../components/ui/moving-border";
 import { motion, useReducedMotion } from "motion/react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -106,6 +107,7 @@ type Item = {
   notes: string;
   noteFile?: string;
   date: string;
+  endDate?: string;
   tag: string;
   done: boolean;
   priority: string;
@@ -135,6 +137,7 @@ type Filter = {
 type View = Filter & { name: string };
 type Prefs = {
   small?: boolean;
+  hideBetsInStack?: boolean;
   tabs?: Tab[];
   hidden?: Tab[];
   widgets?: Kind[];
@@ -1375,6 +1378,8 @@ export default function Workspace() {
               })
             }
             open={open}
+            hideBets={!!p.hideBetsInStack}
+            toggleBets={() => prefs({ hideBetsInStack: !p.hideBetsInStack })}
             toggle={(item, date) =>
               item.kind === "bets"
                 ? api("completeBet", { id: item.id, date })
@@ -1697,7 +1702,28 @@ export default function Workspace() {
       >
         <Dialog.Portal>
           <Dialog.Overlay className="overlay" />
-          <Dialog.Content aria-describedby={undefined} className="modal">
+          <Dialog.Content
+            aria-describedby={undefined}
+            className="modal"
+            onPointerDownOutside={(e) => {
+              if (
+                (e.target as HTMLElement | null)?.closest?.(
+                  "[data-date-range-popover]",
+                )
+              ) {
+                e.preventDefault();
+              }
+            }}
+            onInteractOutside={(e) => {
+              if (
+                (e.target as HTMLElement | null)?.closest?.(
+                  "[data-date-range-popover]",
+                )
+              ) {
+                e.preventDefault();
+              }
+            }}
+          >
             <div className="title">
               <Dialog.Title>{titles[modal]}</Dialog.Title>
               <div className="grow" />
@@ -1966,14 +1992,29 @@ export default function Workspace() {
                         }))}
                     />
                   </label>
-                  <label>
-                    {draft.kind === "bets" ? "Start date" : "Due date"}
-                    <input
-                      type="date"
-                      value={draft.date}
-                      onChange={(e) => edit({ ...draft, date: e.target.value })}
-                    />
-                  </label>
+                  {draft.kind === "bets" ? (
+                    <label>
+                      Start date
+                      <input
+                        type="date"
+                        value={draft.date}
+                        onChange={(e) =>
+                          edit({ ...draft, date: e.target.value })
+                        }
+                      />
+                    </label>
+                  ) : (
+                    <label>
+                      Expected date range
+                      <DateRangePicker
+                        start={draft.date}
+                        end={draft.endDate}
+                        onChange={({ date, endDate }) =>
+                          edit({ ...draft, date, endDate })
+                        }
+                      />
+                    </label>
+                  )}
                   {draft.kind === "school" && (
                     <label>
                       Due or start time

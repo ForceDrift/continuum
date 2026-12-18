@@ -46,6 +46,43 @@ nav .shortcut[aria-current] {
   margin: 16px 0 10px -7px;
   gap: 10px;
 }
+.toolbarRight {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.betToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+.betToggle:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.betToggle[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--highlight) 14%, var(--canvas));
+  border-color: color-mix(in srgb, var(--highlight) 45%, var(--line));
+  color: var(--ink);
+}
+.betToggle svg {
+  width: 12px;
+  height: 12px;
+}
 .summary,
 .tag,
 .open span,
