@@ -1208,7 +1208,7 @@ pre {
     animation: enter-page 0.23s 0.07s ease-out backwards;
   }
   .overlay {
-    animation: fade 0.22s ease-out;
+    animation: fade 0.24s ease-out;
   }
   aside.open {
     animation: drawer 0.18s ease-out;
@@ -1746,4 +1746,66 @@ pre {
 .course-pages small {
   display: block;
   line-height: 1.5;
+}
+
+.pick-link,
+.pick-label {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.pick-link span,
+.pick-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pick-link svg {
+  width: 14px;
+  height: 14px;
+}
+.pick-link.compact {
+  flex: none;
+  justify-content: center;
+  height: 28px;
+  width: 28px;
+  border-radius: 5px;
+}
+.pick-link:is(:hover, :focus-visible) {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.pick-link.compact:hover {
+  background: var(--hover);
+}
+.bet :is(.pick-link, .pick-label) {
+  margin-top: 6px;
+}
+.bet :is(.pick-link, .pick-label) + .week {
+  margin-top: 14px;
+}
+.row .box[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--canvas);
+}
+.pick-hint {
+  white-space: normal;
+}
+.search-results {
+  display: grid;
+  margin-top: 10px;
+  max-height: 56vh;
+  overflow: auto;
+}
+.search-hit {
+  width: 100%;
+  border-radius: 7px;
+  padding: 0 12px;
+}
+.search-hit.search-active {
+  background: var(--selected);
 }

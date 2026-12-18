@@ -15,9 +15,14 @@ import {
   JobMQ,
   sampleApplications,
 } from "../components/job-preview";
-import { NoteEditor } from "../components/note-editor";
+import { NoteEditor, type SaveResult } from "../components/note-editor";
 import { NoteCards } from "../components/note-cards";
 import { Breadcrumbs } from "../components/breadcrumbs";
+import {
+  findMatchSnippet,
+  matchesSearchTerms,
+  searchScore,
+} from "../lib/note-links.mjs";
 import {
   AssignmentSchedule,
   WeekPicker,
@@ -25,6 +30,13 @@ import {
 import { academicWeek, campusClock, pastDue } from "../lib/academic-dates.mjs";
 import { themes, type Theme } from "../lib/themes";
 import { Dropdown } from "../components/ui/select";
+import {
+  PickChoices,
+  PickField,
+  PickLink,
+  type Pick as BetPick,
+} from "../components/bet-picks";
+import { parsePicks } from "../lib/bet-picks.mjs";
 import { StackButton, TodoStack } from "../components/todo-stack";
 import { AssistantButton } from "../components/ui/moving-border";
 import { motion, useReducedMotion } from "motion/react";
@@ -101,6 +113,8 @@ type Item = {
   history: string[];
   sample?: boolean;
   source?: string;
+  pickList?: string | null;
+  pick?: BetPick;
   feed?: boolean;
   brightSource?: string;
   calendarCourse?: string;
@@ -184,9 +198,10 @@ const firstItems = {
   },
   bets: {
     title: "Set up your first bet",
-    description: "Pick a small practice to repeat daily or weekly.",
+    description:
+      "Repeat a habit or get a daily LeetCode problem or virtual contest.",
     action: "Create bet",
-    examples: ["Sketch daily", "Write one page", "Learn a chord"],
+    examples: ["LeetCode", "Write one page", "LeetCode VC"],
   },
 };
 
@@ -322,17 +337,7 @@ function matches(i: Item, f: Filter, clock = campusClock()) {
       i.kind === f.kind ||
       (f.kind === "tasks" && i.kind === "school")) &&
     (f.priority === "All" || i.priority === f.priority) &&
-    [
-      i.title,
-      i.tag,
-      i.calendarCourse,
-      i.stage || stages[i.kind][0],
-      i.notes,
-      modules[i.kind],
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(f.q.toLowerCase()) &&
+    matchesSearchTerms(i, f.q) &&
     (f.status === "All" ||
       f.status === "Week" ||
       (f.status === "Completed"
@@ -385,6 +390,13 @@ export default function Workspace() {
   const [forward, setForward] = useState<Place[]>([]);
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const [theme, setTheme] = useState<Theme>("Default");
+  const [noteNav, setNoteNav] = useState<{
+    stack: string[];
+    index: number;
+    heading?: string;
+  }>({ stack: [], index: -1 });
+  const [searchIndex, setSearchIndex] = useState(0);
+  const openAfterCreate = useRef(false);
   const reduced = useReducedMotion();
   useEffect(() => {
     const saved = document.documentElement.dataset.theme as Theme;
@@ -509,25 +521,6 @@ export default function Workspace() {
     select("");
     show("");
   }
-  const cardOrigin = useRef<DOMRect | null>(null);
-  function animateCardOpen(event: Event) {
-    const source = cardOrigin.current;
-    cardOrigin.current = null;
-    const dialog = event.target;
-    if (!source || reduced || !(dialog instanceof HTMLElement)) return;
-    const bounds = dialog.getBoundingClientRect();
-    const offsetX =
-      source.left + source.width / 2 - bounds.left - bounds.width / 2;
-    const offsetY =
-      source.top + source.height / 2 - bounds.top - bounds.height / 2;
-    dialog.style.setProperty("--from-x", offsetX + "px");
-    dialog.style.setProperty("--from-y", offsetY + "px");
-    dialog.style.setProperty(
-      "--from-scale",
-      String(Math.max(0.72, Math.min(0.92, source.width / bounds.width))),
-    );
-    dialog.dataset.cardOpen = "true";
-  }
   function manageCourses() {
     show("courses");
   }
@@ -536,10 +529,104 @@ export default function Workspace() {
     subtask("");
     show("item");
   }
-  function open(item = blank(home || preview ? "tasks" : kind)) {
+  async function saveNote(
+    noteId: string,
+    notes: string,
+    previousNotes: string,
+  ): Promise<SaveResult> {
+    const id = ++seq.current;
+    pending.current++;
+    spin(true);
+    try {
+      const res = await fetch("/api", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save",
+          data: { id: noteId, notes, previousNotes },
+        }),
+      });
+      const value = await res.json();
+      if (!res.ok) {
+        warn(value.error || "Could not save note");
+        return {
+          ok: false,
+          status: res.status,
+          error: value.error,
+          currentNotes: value.currentNotes,
+        };
+      }
+      if (id === seq.current) {
+        set(value);
+        ready(true);
+        warn("");
+      }
+      return { ok: true };
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Local server unavailable";
+      warn(msg);
+      return { ok: false, error: msg };
+    } finally {
+      pending.current--;
+      spin(!!pending.current);
+    }
+  }
+  async function createLinkedNote(
+    title: string,
+    noteKind: Kind,
+  ): Promise<Item | null> {
+    const beforeIds = new Set(items.map((i) => i.id));
+    const id = ++seq.current;
+    pending.current++;
+    spin(true);
+    try {
+      const res = await fetch("/api", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save",
+          data: { kind: noteKind, title, notes: "" },
+        }),
+      });
+      const value: State & { error?: string } = await res.json();
+      if (!res.ok) throw Error(value.error);
+      if (id === seq.current) {
+        set(value);
+        ready(true);
+        warn("");
+      }
+      return (
+        value.items.find(
+          (i) => !beforeIds.has(i.id) && i.title === title.trim(),
+        ) || null
+      );
+    } catch (e) {
+      warn(e instanceof Error ? e.message : "Could not create note");
+      return null;
+    } finally {
+      pending.current--;
+      spin(!!pending.current);
+    }
+  }
+  function open(
+    item = blank(home || preview ? "tasks" : kind),
+    heading?: string,
+    fromHistory = false,
+  ) {
     if (item.id && hasNotebook(item.kind)) {
       edit(item);
       warn("");
+      if (!fromHistory) {
+        setNoteNav((prev) => {
+          const base =
+            modal === "note" ? prev.stack.slice(0, prev.index + 1) : [];
+          const stack =
+            base[base.length - 1] === item.id ? base : [...base, item.id];
+          return { stack, index: stack.length - 1, heading };
+        });
+      } else {
+        setNoteNav((prev) => ({ ...prev, heading }));
+      }
       show("note");
       return;
     }
@@ -566,6 +653,7 @@ export default function Workspace() {
   }
   function find() {
     search("");
+    setSearchIndex(0);
     show("search");
   }
   useEffect(() => {
@@ -659,9 +747,17 @@ export default function Workspace() {
     if (mobile) setDrawer(!drawer);
     else prefs({ small: !small });
   }
+  const localToday = day();
+  const dailyPicks = new Map(
+    items
+      .filter((i) => i.source && i.pick && i.date === localToday)
+      .map((i) => [i.source, i]),
+  );
   function row(i: Item, global = false) {
     const bet = i.kind === "bets",
       task = i.kind === "tasks" || i.kind === "school";
+    const todayPick =
+      bet && i.pickList && !i.done ? dailyPicks.get(i.id) : undefined;
     const stage = i.stage || stages[i.kind][0];
     const StageIcon =
       stage === "On hold"
@@ -684,12 +780,27 @@ export default function Workspace() {
         ) : global ? (
           <Icon kind={i.kind} />
         ) : null}
+        {todayPick && !global && (
+          <button
+            className="box"
+            aria-pressed={todayPick.done}
+            aria-label={
+              (todayPick.done ? "Reopen " : "Complete ") + todayPick.title
+            }
+            onClick={() =>
+              api("save", { id: todayPick.id, done: !todayPick.done })
+            }
+          >
+            {todayPick.done && <Check />}
+          </button>
+        )}
         <button className="rowmain" onClick={() => open(i)}>
           <strong>{i.title}</strong>
           {(!home || global) && (
             <small>
               {[
                 global ? modules[i.kind] : "",
+                todayPick && "Today · " + todayPick.pick?.label,
                 i.notes.split("\n")[0],
                 i.checks.length
                   ? i.checks.filter((c) => c.done).length +
@@ -703,6 +814,7 @@ export default function Workspace() {
             </small>
           )}
         </button>
+        <PickLink pick={todayPick?.pick ?? i.pick} compact />
         {i.priority === "High" && (
           <Flag className="flag" aria-label="High priority" />
         )}
@@ -873,6 +985,7 @@ export default function Workspace() {
                       {b.repeat} {b.tag && " · " + b.tag}
                     </small>
                   </button>
+                  {b.pickList && <PickLink pick={dailyPicks.get(b.id)?.pick} />}
                   <div className="week">
                     {datesForWeek().map((d, index) => {
                       const t = items.find(
@@ -953,7 +1066,14 @@ export default function Workspace() {
   const details = state.details?.[draft.id];
   const titles: Record<string, string> = {
     job: "Add application",
-    item: draft.id ? "Edit item" : "New item",
+    item:
+      draft.kind === "bets"
+        ? draft.id
+          ? "Edit bet"
+          : "New bet"
+        : draft.id
+          ? "Edit item"
+          : "New item",
     assignment: assignment?.title || "Assignment",
     courses: state.connected ? "Manage connection" : "Connect CourseLink",
     settings: "Local settings",
@@ -1290,9 +1410,11 @@ export default function Workspace() {
                 <Plus />
                 {kind === "school"
                   ? "New assignment"
-                  : !home && hasNotebook(kind)
-                    ? firstItems[kind].action
-                    : "New item"}
+                  : kind === "bets"
+                    ? "New bet"
+                    : !home && hasNotebook(kind)
+                      ? firstItems[kind].action
+                      : "New item"}
               </Button>
             </div>
             <div
@@ -1358,16 +1480,7 @@ export default function Workspace() {
             ) : (
               <>
                 {showCoursePrompt && (
-                  <CoursePrompt
-                    onConnect={(source) => {
-                      cardOrigin.current =
-                        source
-                          .closest(".course-intro")
-                          ?.getBoundingClientRect() ??
-                        source.getBoundingClientRect();
-                      manageCourses();
-                    }}
-                  />
+                  <CoursePrompt onConnect={() => manageCourses()} />
                 )}
                 {kind === "school" && !showCoursePrompt && (
                   <div className="assignment-toolbar">
@@ -1443,11 +1556,10 @@ export default function Workspace() {
                   ) : hasNotebook(kind) ? (
                     <NoteCards
                       items={list}
+                      allNotes={items.filter((i) => hasNotebook(i.kind))}
+                      query={filter.q}
                       busy={busy}
-                      open={(item, source) => {
-                        cardOrigin.current = source.getBoundingClientRect();
-                        open(item);
-                      }}
+                      open={(item) => open(item)}
                       details={editDetails}
                       toggle={(item) =>
                         api("save", { id: item.id, done: !item.done })
@@ -1481,24 +1593,51 @@ export default function Workspace() {
           {error} · Retry
         </button>
       )}
-      {modal === "note" && (
-        <NoteEditor
-          key={draft.id}
-          item={draft}
-          items={items.filter((i) => hasNotebook(i.kind))}
-          error={error}
-          save={(notes, previousNotes) =>
-            api("save", { id: draft.id, notes, previousNotes })
-          }
-          close={() => {
-            warn("");
-            show("");
-          }}
-          open={open}
-          details={editDetails}
-          animate={animateCardOpen}
-        />
-      )}
+      {modal === "note" &&
+        (() => {
+          const activeNote = items.find((i) => i.id === draft.id) || draft;
+          const notebookItems = items.filter((i) => hasNotebook(i.kind));
+          return (
+            <NoteEditor
+              key={activeNote.id}
+              item={activeNote}
+              items={notebookItems}
+              error={error}
+              initialHeading={noteNav.heading}
+              save={(notes, previousNotes) =>
+                saveNote(activeNote.id, notes, previousNotes)
+              }
+              createLinkedNote={createLinkedNote}
+              history={{
+                canBack: noteNav.index > 0,
+                canForward: noteNav.index < noteNav.stack.length - 1,
+                back: () => {
+                  const targetId = noteNav.stack[noteNav.index - 1];
+                  const target = items.find((i) => i.id === targetId);
+                  if (target) {
+                    setNoteNav((prev) => ({ ...prev, index: prev.index - 1 }));
+                    open(target, undefined, true);
+                  }
+                },
+                forward: () => {
+                  const targetId = noteNav.stack[noteNav.index + 1];
+                  const target = items.find((i) => i.id === targetId);
+                  if (target) {
+                    setNoteNav((prev) => ({ ...prev, index: prev.index + 1 }));
+                    open(target, undefined, true);
+                  }
+                },
+              }}
+              close={() => {
+                warn("");
+                setNoteNav({ stack: [], index: -1 });
+                show("");
+              }}
+              open={(next, heading) => open(next, heading)}
+              details={editDetails}
+            />
+          );
+        })()}
       <Dialog.Root
         open={!!modal && modal !== "note"}
         onOpenChange={(v) => {
@@ -1507,11 +1646,7 @@ export default function Workspace() {
       >
         <Dialog.Portal>
           <Dialog.Overlay className="overlay" />
-          <Dialog.Content
-            onOpenAutoFocus={animateCardOpen}
-            aria-describedby={undefined}
-            className="modal"
-          >
+          <Dialog.Content aria-describedby={undefined} className="modal">
             <div className="title">
               <Dialog.Title>{titles[modal]}</Dialog.Title>
               <div className="grow" />
@@ -1554,22 +1689,84 @@ export default function Workspace() {
                 )}
               </>
             )}
-            {modal === "search" && (
-              <>
-                <input
-                  autoFocus
-                  value={query}
-                  onChange={(e) => search(e.target.value)}
-                  placeholder="Search titles, notes and tags…"
-                />
-                {items
+            {modal === "search" &&
+              (() => {
+                const results = items
                   .filter((i) => matches(i, { ...start, q: query }))
-                  .map((i) => row(i, true))}
-                {!items.some((i) => matches(i, { ...start, q: query })) && (
-                  <p>No matches</p>
-                )}
-              </>
-            )}
+                  .sort(
+                    (a, b) =>
+                      searchScore(b, query) - searchScore(a, query) ||
+                      a.title.localeCompare(b.title),
+                  );
+                const clampedIdx = Math.min(
+                  searchIndex,
+                  Math.max(0, results.length - 1),
+                );
+                return (
+                  <>
+                    <input
+                      autoFocus
+                      value={query}
+                      onChange={(e) => {
+                        search(e.target.value);
+                        setSearchIndex(0);
+                      }}
+                      onKeyDown={(e) => {
+                        if (!results.length) return;
+                        if (e.key === "ArrowDown") {
+                          e.preventDefault();
+                          setSearchIndex((i) => (i + 1) % results.length);
+                        } else if (e.key === "ArrowUp") {
+                          e.preventDefault();
+                          setSearchIndex(
+                            (i) => (i - 1 + results.length) % results.length,
+                          );
+                        } else if (e.key === "Enter") {
+                          e.preventDefault();
+                          open(results[clampedIdx]);
+                        }
+                      }}
+                      placeholder="Search titles, note contents, and tags…"
+                    />
+                    <div className="search-results">
+                      {results.map((i, idx) => {
+                        const snippet = query.trim()
+                          ? findMatchSnippet(i.notes, query)
+                          : "";
+                        return (
+                          <button
+                            key={i.id}
+                            className={
+                              "row search-hit" +
+                              (idx === clampedIdx ? " search-active" : "")
+                            }
+                            onMouseEnter={() => setSearchIndex(idx)}
+                            onClick={() => open(i)}
+                          >
+                            <Icon kind={i.kind} />
+                            <span className="rowmain">
+                              <strong>{i.title}</strong>
+                              <small>
+                                {[
+                                  modules[i.kind],
+                                  i.tag,
+                                  snippet || i.notes.split("\n")[0],
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </small>
+                            </span>
+                            {hasNotebook(i.kind) && (
+                              <span className="pill neutral">Note</span>
+                            )}
+                          </button>
+                        );
+                      })}
+                      {!results.length && <p>No matches</p>}
+                    </div>
+                  </>
+                );
+              })()}
             {modal === "assignment" &&
               (assignment && details ? (
                 <AssignmentDetail
@@ -1604,18 +1801,63 @@ export default function Workspace() {
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  if (
-                    await api("save", {
-                      ...draft,
-                      notes:
-                        draft.id && hasNotebook(draft.kind)
-                          ? undefined
-                          : draft.notes,
-                      checks: sub.trim()
-                        ? [...draft.checks, { text: sub, done: false }]
-                        : draft.checks,
-                    })
-                  ) {
+                  if (draft.kind === "bets" && draft.pickList != null) {
+                    try {
+                      parsePicks(draft.pickList);
+                    } catch {
+                      warn(
+                        "Enter 2–300 different choices with valid optional HTTPS links.",
+                      );
+                      return;
+                    }
+                  }
+                  const beforeIds = new Set(items.map((i) => i.id));
+                  const shouldOpen =
+                    openAfterCreate.current &&
+                    !draft.id &&
+                    hasNotebook(draft.kind);
+                  openAfterCreate.current = false;
+                  const id = ++seq.current;
+                  pending.current++;
+                  spin(true);
+                  let savedValue: State | null = null;
+                  try {
+                    const res = await fetch("/api", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        action: "save",
+                        data: {
+                          ...draft,
+                          notes:
+                            draft.id && hasNotebook(draft.kind)
+                              ? undefined
+                              : draft.notes,
+                          checks: sub.trim()
+                            ? [...draft.checks, { text: sub, done: false }]
+                            : draft.checks,
+                        },
+                      }),
+                    });
+                    const value = await res.json();
+                    if (!res.ok) throw Error(value.error);
+                    if (id === seq.current) {
+                      set(value);
+                      ready(true);
+                      warn("");
+                    }
+                    savedValue = value;
+                  } catch (err) {
+                    warn(
+                      err instanceof Error
+                        ? err.message
+                        : "Local server unavailable",
+                    );
+                  } finally {
+                    pending.current--;
+                    spin(!!pending.current);
+                  }
+                  if (savedValue) {
                     if (
                       stack &&
                       draft.kind !== "bets" &&
@@ -1627,6 +1869,15 @@ export default function Workspace() {
                       else if (!week.includes(draft.date))
                         changeWeek(draft.date);
                     }
+                    if (shouldOpen) {
+                      const created = savedValue.items.find(
+                        (i) => !beforeIds.has(i.id),
+                      );
+                      if (created) {
+                        open(created);
+                        return;
+                      }
+                    }
                     show("");
                   }
                 }}
@@ -1634,7 +1885,7 @@ export default function Workspace() {
                 <input
                   autoFocus
                   required
-                  maxLength={500}
+                  maxLength={draft.pickList ? 295 : 500}
                   placeholder="Title"
                   value={draft.title}
                   onChange={(e) => edit({ ...draft, title: e.target.value })}
@@ -1653,6 +1904,7 @@ export default function Workspace() {
                           kind: k,
                           stage: stages[k][0],
                           repeat: blank(k).repeat,
+                          pickList: undefined,
                         });
                       }}
                       options={tabs
@@ -1770,20 +2022,38 @@ export default function Workspace() {
                     </label>
                   </details>
                 )}
+                {draft.pick && <PickLink pick={draft.pick} />}
                 {["tasks", "bets"].includes(draft.kind) && !draft.source && (
-                  <label>
-                    Repeat
-                    <Dropdown
-                      label="Repeat"
-                      value={draft.repeat}
-                      onChange={(repeat) => edit({ ...draft, repeat })}
-                      options={
-                        draft.kind === "bets"
-                          ? ["Daily", "Weekly"]
-                          : ["Never", "Daily", "Weekly"]
-                      }
-                    />
-                  </label>
+                  <div className={draft.kind === "bets" ? "pair" : undefined}>
+                    <label>
+                      Repeat
+                      <Dropdown
+                        label="Repeat"
+                        value={draft.repeat}
+                        onChange={(repeat) => edit({ ...draft, repeat })}
+                        options={
+                          draft.kind === "bets"
+                            ? ["Daily", "Weekly"]
+                            : ["Never", "Daily", "Weekly"]
+                        }
+                      />
+                    </label>
+                    {draft.kind === "bets" && (
+                      <PickField
+                        list={draft.pickList}
+                        title={draft.title}
+                        change={(pickList, title) =>
+                          edit({ ...draft, pickList, title })
+                        }
+                      />
+                    )}
+                  </div>
+                )}
+                {draft.kind === "bets" && draft.pickList != null && (
+                  <PickChoices
+                    list={draft.pickList}
+                    change={(pickList) => edit({ ...draft, pickList })}
+                  />
                 )}
                 {!!stages[draft.kind].length && (
                   <label>
@@ -1885,8 +2155,45 @@ export default function Workspace() {
                   >
                     Cancel
                   </Button>
-                  <Button disabled={busy}>
-                    {draft.id ? "Save changes" : "Create item"}
+                  {draft.id && hasNotebook(draft.kind) && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        const current =
+                          items.find((i) => i.id === draft.id) || draft;
+                        open(current);
+                      }}
+                    >
+                      Open note
+                    </Button>
+                  )}
+                  {!draft.id && hasNotebook(draft.kind) && (
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => {
+                        openAfterCreate.current = false;
+                      }}
+                    >
+                      Save only
+                    </Button>
+                  )}
+                  <Button
+                    disabled={busy}
+                    onClick={() => {
+                      openAfterCreate.current =
+                        !draft.id && hasNotebook(draft.kind);
+                    }}
+                  >
+                    {draft.id
+                      ? "Save changes"
+                      : draft.kind === "bets"
+                        ? "Create bet"
+                        : hasNotebook(draft.kind)
+                          ? "Create & write"
+                          : "Create item"}
                   </Button>
                 </div>
               </form>

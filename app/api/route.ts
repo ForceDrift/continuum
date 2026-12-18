@@ -44,7 +44,9 @@ export async function POST(request: Request) {
       return Response.json(
         {
           error:
-            "This file changed elsewhere. Download your draft or reopen the note to see the latest version.",
+            "This file changed elsewhere. Review the disk version, keep your draft, or download a copy.",
+          currentNotes: (error as Error & { currentNotes?: string })
+            .currentNotes,
         },
         { status: 409 },
       );

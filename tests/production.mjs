@@ -45,15 +45,65 @@ test(
       );
       assert.equal(readFileSync(path, "utf8"), note);
       writeFileSync(path, "External edit");
+      const conflictRes = await call("save", {
+        id: item.id,
+        notes: "Stale",
+        previousNotes: note,
+      });
+      assert.equal(conflictRes.status, 409);
+      assert.equal((await conflictRes.json()).currentNotes, "External edit");
+
+      const { GET: assetGet, POST: assetPost } = createRequire(import.meta.url)(
+        "../.next/server/app/api/note-assets/route.js",
+      ).routeModule.userland;
+      const form = new FormData();
+      form.append("noteId", item.id);
+      form.append("file", new File([new Uint8Array([137, 80, 78, 71])], "plot.png", { type: "image/png" }));
       assert.equal(
         (
-          await call("save", {
-            id: item.id,
-            notes: "Stale",
-            previousNotes: note,
-          })
+          await assetPost(
+            new Request("http://" + host + "/api/note-assets", {
+              method: "POST",
+              headers: { host, origin: "https://example.com" },
+              body: form,
+            }),
+          )
         ).status,
-        409,
+        403,
+      );
+      const uploadRes = await assetPost(
+        new Request("http://" + host + "/api/note-assets", {
+          method: "POST",
+          headers: { host, origin: "http://" + host },
+          body: form,
+        }),
+      );
+      assert.equal(uploadRes.status, 200);
+      const uploaded = await uploadRes.json();
+      assert.match(uploaded.markdown, /^!\[plot\.png\]\(attachments\//);
+      const fetchAsset = await assetGet(
+        new Request(
+          "http://" +
+            host +
+            "/api/note-assets?path=" +
+            encodeURIComponent(uploaded.path) +
+            "&noteId=" +
+            encodeURIComponent(item.id),
+          { headers: { host } },
+        ),
+      );
+      assert.equal(fetchAsset.status, 200);
+      assert.equal(fetchAsset.headers.get("content-type"), "image/png");
+      assert.equal(
+        (
+          await assetGet(
+            new Request(
+              "http://" + host + "/api/note-assets?path=../continuum.sqlite",
+              { headers: { host } },
+            ),
+          )
+        ).status,
+        404,
       );
       assert.equal(readFileSync(path, "utf8"), "External edit");
       assert.equal(

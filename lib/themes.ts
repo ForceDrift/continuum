@@ -44,7 +44,11 @@ export const themes = palettes.map(([name]) => name);
 export type Theme = (typeof themes)[number];
 export const themeCSS = palettes
   .map(([name, scheme, bg, fg, highlight, primary]) => {
-    const rules = `color-scheme:${scheme};--canvas:${bg};--ink:${fg};--highlight:${highlight};--accent:${primary};`;
+    const syntax =
+      scheme === "dark"
+        ? "--syn-kw:#c4b5fd;--syn-str:#5eead4;--syn-num:#fcd34d;--syn-com:#9ca3af;--syn-fn:#93c5fd;--syn-type:#f9a8d4;--syn-attr:#7dd3fc;"
+        : "--syn-kw:#7c3aed;--syn-str:#0f766e;--syn-num:#b45309;--syn-com:#6b7280;--syn-fn:#1d4ed8;--syn-type:#9d174d;--syn-attr:#0369a1;";
+    const rules = `color-scheme:${scheme};--canvas:${bg};--ink:${fg};--highlight:${highlight};--accent:${primary};${syntax}`;
     return (
       `[data-theme="${name}"]{${rules}}` +
       (name === "Dark"

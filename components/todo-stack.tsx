@@ -3,6 +3,8 @@ import { Check, Plus } from "lucide-react";
 import { courseCode } from "../lib/academics.mjs";
 import { displayTime, pastDue } from "../lib/academic-dates.mjs";
 import { modules } from "../lib/model.mjs";
+import { betDetails } from "../lib/bet-picks.mjs";
+import { PickLink, type Pick } from "./bet-picks";
 import { todoStack } from "../lib/todo-stack.mjs";
 import { WeekPicker } from "./assignment-schedule";
 import { deadline } from "./academics";
@@ -56,6 +58,7 @@ type StackItem = {
   kind: keyof typeof modules;
   done: boolean;
   source?: string;
+  pick?: Pick;
   priority: string;
   tag: string;
   dueTime?: string;
@@ -92,6 +95,8 @@ export function TodoStack<T extends StackItem>({
   const current = week.includes(today);
   function entry(item: T, date: string, showDate = false) {
     const bet = item.kind === "bets" || !!item.source;
+    const { title, pick } =
+      item.kind === "bets" ? betDetails(item, date) : item;
     const label = bet
       ? modules.bets
       : item.kind === "school"
@@ -108,7 +113,7 @@ export function TodoStack<T extends StackItem>({
         <button
           className="box"
           aria-label={
-            (item.done ? "Reopen " : "Complete ") + item.title + " " + date
+            (item.done ? "Reopen " : "Complete ") + title + " " + date
           }
           aria-pressed={item.done}
           disabled={busy}
@@ -121,7 +126,7 @@ export function TodoStack<T extends StackItem>({
           onClick={() => open(item)}
           title={item.kind === "bets" ? "Edit recurring bet" : item.title}
         >
-          <strong>{item.title}</strong>
+          <strong>{title}</strong>
           {!!item.checks.length && (
             <span>
               {item.checks.filter((c) => c.done).length}/{item.checks.length}
@@ -139,6 +144,7 @@ export function TodoStack<T extends StackItem>({
             </time>
           )}
         </button>
+        <PickLink pick={pick} compact />
       </div>
     );
   }

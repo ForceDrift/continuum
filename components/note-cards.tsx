@@ -1,6 +1,11 @@
 "use client";
-import { Check, CircleCheck, Settings2 } from "lucide-react";
+import { Check, CircleCheck, Link2, Settings2 } from "lucide-react";
 import { stages } from "../lib/model.mjs";
+import {
+  countOutgoingLinks,
+  extractBacklinks,
+  findMatchSnippet,
+} from "../lib/note-links.mjs";
 import { CardSpotlight } from "./ui/card-spotlight";
 import { Button } from "./ui/button";
 import styles from "./notes.module.css";
@@ -26,32 +31,47 @@ export function wordCount(text: string) {
 
 function excerpt(value: string) {
   return value
+    .replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/\$\$[\s\S]*?\$\$/g, " ")
     .replace(/^\s*(?:#{1,6}|>|[-+*](?: \[[ xX]\])?)\s+/gm, "")
     .replace(/!?\[([^\]]*)\]\([^)]+\)/g, "$1")
-    .replace(/\[\[([^\]]+)\]\]/g, "$1")
-    .replace(/[*_`~]+/g, "")
+    .replace(/!?\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
+    .replace(/!?\[\[([^\]]+)\]\]/g, "$1")
+    .replace(/[*_`~$]+/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }
 
 export function NoteCards<T extends NoteItem>({
   items,
+  allNotes,
+  query = "",
   open,
   details,
   toggle,
   busy,
 }: {
   items: T[];
+  allNotes?: T[];
+  query?: string;
   open: (item: T, source: HTMLElement) => void;
   details: (item: T) => void;
   toggle: (item: T) => void;
   busy: boolean;
 }) {
+  const pool = allNotes || items;
   return (
     <div className={styles.cards}>
       {items.map((item) => {
         const stage = item.stage || stages[item.kind][0];
         const progress = (stages[item.kind] as string[]).indexOf(stage);
+        const matchSnippet = query.trim()
+          ? findMatchSnippet(item.notes, query)
+          : "";
+        const backlinks = extractBacklinks(item, pool).length;
+        const outgoing = countOutgoingLinks(item, pool);
+        const totalLinks = backlinks + outgoing;
         return (
           <CardSpotlight key={item.id} className={styles.card}>
             <button
@@ -62,7 +82,9 @@ export function NoteCards<T extends NoteItem>({
               <span className={styles.identity}>
                 <strong>{item.title}</strong>
                 <span className={styles.preview}>
-                  {excerpt(item.notes) || "Start writing in Markdown…"}
+                  {matchSnippet ||
+                    excerpt(item.notes) ||
+                    "Start writing in Markdown…"}
                 </span>
               </span>
               <span className={styles.meta}>
@@ -83,6 +105,14 @@ export function NoteCards<T extends NoteItem>({
                   </time>
                 )}
                 {item.priority === "High" && <span>High priority</span>}
+                {totalLinks > 0 && (
+                  <span className={styles.stage}>
+                    <Link2 />
+                    {backlinks > 0
+                      ? `${backlinks} backlink${backlinks === 1 ? "" : "s"}`
+                      : `${outgoing} link${outgoing === 1 ? "" : "s"}`}
+                  </span>
+                )}
                 {!!item.checks.length && (
                   <span>
                     {item.checks.filter((c) => c.done).length}/
