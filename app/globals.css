@@ -180,7 +180,10 @@ h4 svg {
 .small h4 {
   display: none;
 }
-.small nav > button[aria-keyshortcuts] {
+.small .assistant-link kbd {
+  display: none;
+}
+.small nav > button[aria-keyshortcuts]:not(.assistant-link) {
   margin-bottom: 24px;
 }
 main {
@@ -1808,4 +1811,18 @@ pre {
 }
 .search-hit.search-active {
   background: var(--selected);
+}
+
+.brand-icon {
+  display: inline-block;
+  vertical-align: -3px;
+  width: 17px;
+  height: 17px;
+  margin-right: 8px;
+  background: currentColor;
+  flex: none;
+}
+.d2l-logo {
+  width: 30px;
+  height: 14px;
 }

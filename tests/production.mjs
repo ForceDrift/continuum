@@ -137,7 +137,30 @@ test(
       ).json();
       assert.equal(configured.agent.provider, "OpenAI");
       assert(!JSON.stringify(configured).includes("private-example"));
+      const provider = t.mock.method(globalThis, "fetch", async (_, options) => {
+        assert.equal(options.headers.Authorization, "Bearer private-example");
+        return Response.json(
+          { error: { message: "Invalid API key private-example" } },
+          { status: 401 },
+        );
+      });
+      const failedTest = await call("testAgent", {
+        provider: "OpenAI",
+        model: "test",
+        key: "",
+      });
+      assert.equal(failedTest.status, 401);
+      assert.deepEqual(await failedTest.json(), {
+        error: "Invalid API key. Replace it in Settings.",
+      });
+      provider.mock.restore();
       await call("removeAgent");
+      const missing = await call("assistant", {
+        requestId: crypto.randomUUID(),
+        message: "What's due today?",
+      });
+      assert.equal(missing.status, 400);
+      assert.match((await missing.json()).error, /Settings/);
       const bin = join(dir, "brightside/venv/bin");
       mkdirSync(bin, { recursive: true });
       writeFileSync(

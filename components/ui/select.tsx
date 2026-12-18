@@ -12,6 +12,7 @@ export function Dropdown({
   onChange,
   disabled,
   themes = false,
+  icon,
 }: {
   label: string;
   value: string;
@@ -19,6 +20,7 @@ export function Dropdown({
   onChange: (value: string) => void;
   disabled?: boolean;
   themes?: boolean;
+  icon?: (value: string) => React.ReactNode;
 }) {
   return (
     <Select.Root value={value} onValueChange={onChange} disabled={disabled}>
@@ -55,6 +57,7 @@ export function Dropdown({
                     {themes && (
                       <i aria-hidden data-theme={id} className="swatch" />
                     )}
+                    {icon?.(id)}
                     {text}
                   </Select.ItemText>
                   <Select.ItemIndicator>

@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { ArrowUpRight, RefreshCw } from "lucide-react";
 import { campusClock, displayTime } from "../lib/academic-dates.mjs";
+import { Brand, providers } from "./brand";
 import { Dropdown } from "./ui/select";
 import { Button } from "./ui/button";
 import { day } from "../lib/model.mjs";
@@ -85,6 +86,19 @@ function D2LMark({ outlined = false }: { outlined?: boolean }) {
       <path d="M37 10C39 4 44 1 50 1c8 0 13 4 13 11 0 5-3 9-13 15h14v6H37v-6c13-9 18-12 18-15 0-5-8-6-12 1zM69 2h8v32h18v7H69z" />
       <path fill={outlined ? undefined : "#7fc241"} d="M37 36h27v5H37z" />
     </>
+  );
+}
+
+export function CourseLogo() {
+  return (
+    <svg
+      className="d2l-logo"
+      viewBox="0 0 96 43"
+      fill="currentColor"
+      aria-hidden
+    >
+      <D2LMark />
+    </svg>
   );
 }
 
@@ -189,91 +203,128 @@ export function CourseAgent({
   const [model, setModel] = useState(agent?.model || "");
   const [key, setKey] = useState("");
   const [section, setSection] = useState(agent?.section || "");
+  const [result, report] = useState("");
+  const [testing, setTesting] = useState(false);
+  async function test() {
+    setTesting(true);
+    try {
+      const response = await fetch("/api", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "testAgent",
+          data: { provider, key, model, section },
+        }),
+      });
+      const value = await response.json();
+      report(response.ok ? "Connection successful." : value.error);
+    } catch {
+      report("Could not reach the local server.");
+    } finally {
+      setTesting(false);
+    }
+  }
   return (
     <div className="integration">
-      <h3>Course agent</h3>
+      <h3>Course agent & AI assistant</h3>
+      {agent && (
+        <p>
+          <Brand name={agent.provider} />
+          {agent.provider} · {agent.model} · Key saved ••••••••
+        </p>
+      )}
       <p>
-        {agent
-          ? agent.provider + " · " + agent.model + " saved. "
-          : "Optional. "}
-        Analyze changed course outlines for recurring labs, readings and
-        external deadlines.
+        Use one provider for course outlines, dashboard summaries, chat and
+        creating entries.
       </p>
       <form
+        onChange={() => report("")}
         onSubmit={async (e) => {
           e.preventDefault();
-          if (await api("agent", { provider, key, model, section })) setKey("");
+          if (await api("agent", { provider, key, model, section })) {
+            setKey("");
+            report("Settings saved.");
+          }
         }}
       >
-        <div className="agent-fields">
+        <fieldset disabled={testing || busy} className="grid gap-3 min-w-0">
+          <div className="agent-fields">
+            <label>
+              Provider
+              <Dropdown
+                label="Provider"
+                options={providers}
+                icon={(name) => <Brand name={name} />}
+                value={provider}
+                onChange={(v) => {
+                  report("");
+                  choose(v);
+                  setKey("");
+                  setModel("");
+                }}
+              />
+            </label>
+            <label>
+              Model ID
+              <input
+                required
+                placeholder="Provider model ID"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+              />
+            </label>
+          </div>
           <label>
-            Provider
-            <Dropdown
-              label="Provider"
-              options={["OpenAI", "Anthropic", "Gemini", "OpenRouter"]}
-              value={provider}
-              onChange={(v) => {
-                choose(v);
-                setKey("");
-                setModel("");
-              }}
-            />
-          </label>
-          <label>
-            Model ID
+            API key
             <input
-              required
-              placeholder="Provider model ID"
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
+              type="password"
+              required={agent?.provider !== provider}
+              autoComplete="off"
+              placeholder={
+                agent?.provider === provider
+                  ? "Leave blank to keep the saved key"
+                  : "Paste provider key"
+              }
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
             />
           </label>
-        </div>
-        <label>
-          API key
-          <input
-            type="password"
-            required={agent?.provider !== provider}
-            autoComplete="off"
-            placeholder={
-              agent?.provider === provider
-                ? "Leave blank to keep the saved key"
-                : "Paste provider key"
-            }
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-          />
-        </label>
-        <label>
-          Lab sections (optional)
-          <input
-            placeholder="CIS*1300 section 0102"
-            value={section}
-            maxLength={500}
-            onChange={(e) => setSection(e.target.value)}
-          />
-        </label>
-        <small>
-          Saving allows Continuum to send outline text, section and lab times to
-          this provider. API charges may apply. The key is saved in a private,
-          unencrypted file on this Mac. Check inferred dates against CourseLink.
-        </small>
-        <div className="actions">
-          <Button disabled={busy || state.syncing}>Save agent</Button>
-          {agent && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy || state.syncing}
-              onClick={() => {
-                setKey("");
-                api("removeAgent");
-              }}
-            >
-              Remove key
+          <label>
+            Lab sections (optional)
+            <input
+              placeholder="CIS*1300 section 0102"
+              value={section}
+              maxLength={500}
+              onChange={(e) => setSection(e.target.value)}
+            />
+          </label>
+          <small>
+            Course analysis sends outline text, sections and lab times. Chat
+            sends your recent messages and relevant entries or note excerpts.
+            API charges may apply. The key stays in a private, unencrypted file
+            on this Mac.
+          </small>
+          <div className="actions">
+            <Button disabled={busy || state.syncing}>Save agent</Button>
+            <Button type="button" variant="outline" onClick={test}>
+              {testing ? "Testing…" : "Test connection"}
             </Button>
-          )}
-        </div>
+            {agent && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy || state.syncing}
+                onClick={() => {
+                  setKey("");
+                  api("removeAgent");
+                }}
+              >
+                Remove key
+              </Button>
+            )}
+          </div>
+        </fieldset>
+        {result && <div role="status">{result}</div>}
       </form>
     </div>
   );

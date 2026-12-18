@@ -2,6 +2,7 @@
 import { useEffect, useState, useRef } from "react";
 import {
   CourseSettings,
+  CourseLogo,
   CourseAgent,
   deadline,
   CoursePrompt,
@@ -39,6 +40,8 @@ import {
 import { parsePicks } from "../lib/bet-picks.mjs";
 import { StackButton, TodoStack } from "../components/todo-stack";
 import { DateRangePicker } from "../components/date-range-picker";
+import { Assistant } from "../components/assistant";
+import { Brand } from "../components/brand";
 import { AssistantButton } from "../components/ui/moving-border";
 import { motion, useReducedMotion } from "motion/react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -402,6 +405,7 @@ export default function Workspace() {
   });
   const [filter, filterBy] = useState(start),
     [modal, show] = useState(""),
+    [chat, setChat] = useState(false),
     [draft, edit] = useState(blank("tasks")),
     [query, search] = useState(""),
     [error, warn] = useState(""),
@@ -729,6 +733,19 @@ export default function Workspace() {
         /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)
       )
         return;
+      if (
+        e.key.toLowerCase() === "m" &&
+        !e.repeat &&
+        !e.isComposing &&
+        !e.defaultPrevented &&
+        !(e.target as HTMLElement).isContentEditable
+      ) {
+        e.preventDefault();
+        setDrawer(false);
+        setChat(true);
+        if (chat) document.getElementById("assistant-message")?.focus();
+        return;
+      }
       if (e.key === "n") {
         if (kind === "jobmq") show("job");
         else if (!preview) open();
@@ -1133,7 +1150,6 @@ export default function Workspace() {
     custom: "Customize workspace",
     search: "Search workspace",
     save: "Save view",
-    assistant: "AI assistant",
     notifications: "Notifications",
     keys: "Keyboard shortcuts",
     remove: "Delete this item?",
@@ -1154,7 +1170,7 @@ export default function Workspace() {
       )}
       <aside
         className={drawer ? "open" : ""}
-        inert={mobile && !drawer}
+        inert={mobile && (!drawer || chat)}
         onClick={(e) => {
           if ((e.target as HTMLElement).closest("button:not(.group-toggle)"))
             setDrawer(false);
@@ -1183,7 +1199,7 @@ export default function Workspace() {
             <Home />
             <span>Home</span>
           </button>
-          <AssistantButton onClick={() => show("assistant")} />
+          <AssistantButton onClick={() => setChat(!chat)} />
           <StackButton
             active={stack && !view}
             small={!!small}
@@ -1311,7 +1327,7 @@ export default function Workspace() {
           </button>
         </div>
       </aside>
-      <main inert={mobile && drawer}>
+      <main inert={mobile && (drawer || chat)}>
         <header>
           {mobile && (
             <Tool label="Open sidebar" onClick={toggleSidebar}>
@@ -1339,8 +1355,9 @@ export default function Workspace() {
             <Button
               className="header-assistant"
               aria-label="AI assistant"
-              title="AI assistant"
-              onClick={() => show("assistant")}
+              aria-keyshortcuts="M"
+              title="AI assistant (M)"
+              onClick={() => setChat(!chat)}
             >
               <i className="mark" aria-hidden />
               <span>AI assistant</span>
@@ -1644,6 +1661,18 @@ export default function Workspace() {
           </section>
         )}
       </main>
+      <Assistant
+        visible={chat}
+        close={() => setChat(false)}
+        settings={() => show("settings")}
+        agent={state.agent}
+        items={items}
+        open={(id) => {
+          const item = items.find((item) => item.id === id);
+          if (item) open(item);
+        }}
+        refresh={() => api()}
+      />
       {error && !modal && (
         <button className="error toast" onClick={() => api()}>
           {error} · Retry
@@ -2398,6 +2427,7 @@ export default function Workspace() {
               [
                 ["⌘ K", "Search"],
                 ["N", "New item"],
+                ["M", "Open AI assistant"],
                 ["\\", "To-do stack"],
                 ["[", "Toggle sidebar"],
                 ["Swipe right / left", "Parent page / forward"],
@@ -2435,7 +2465,7 @@ export default function Workspace() {
                 </label>
                 <h3>Academics</h3>
                 <Button variant="outline" onClick={manageCourses}>
-                  Manage CourseLink
+                  <CourseLogo /> Manage CourseLink
                 </Button>
                 <CourseAgent
                   key={state.agent?.provider || "none"}
@@ -2453,10 +2483,6 @@ export default function Workspace() {
                     Remove example items
                   </Button>
                 )}
-              </>
-            )}
-            {modal === "assistant" && (
-              <>
                 <h3>Scheduled updates</h3>
                 <p>
                   While the local server runs, it checks daily bets every minute
@@ -2476,7 +2502,10 @@ export default function Workspace() {
                   <RefreshCw />
                   {busy || state.syncing ? "Refreshing…" : "Run updates now"}
                 </Button>
-                <h3>Connect an MCP assistant</h3>
+                <h3>
+                  <Brand name="MCP" />
+                  Connect an MCP assistant
+                </h3>
                 <p>
                   Add this stdio server to your assistant’s MCP configuration.
                   It can list, create and update items and run scheduled

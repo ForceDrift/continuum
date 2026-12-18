@@ -1,3 +1,5 @@
+import { assist } from "../../lib/assistant.mjs";
+import { AgentError, testAgent } from "../../lib/course-agent.mjs";
 import {
   academicSnapshot,
   change,
@@ -15,6 +17,11 @@ export async function POST(request: Request) {
     return new Response(null, { status: 403 });
   try {
     const { action, data } = await request.json();
+    if (action === "assistant") return Response.json(await assist(data));
+    if (action === "testAgent") {
+      await testAgent(data);
+      return Response.json({ ok: true });
+    }
     if (action === "background") {
       try {
         change(action, data);
@@ -40,6 +47,8 @@ export async function POST(request: Request) {
     const state = snapshot();
     return Response.json({ ...state, ...academicSnapshot(state.items) });
   } catch (error) {
+    if (error instanceof AgentError)
+      return Response.json({ error: error.message }, { status: error.status });
     if (error instanceof Error && error.message === "Note changed") {
       return Response.json(
         {

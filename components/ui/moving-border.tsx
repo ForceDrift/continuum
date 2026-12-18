@@ -41,7 +41,8 @@ export function AssistantButton({ onClick }: { onClick: () => void }) {
     <button
       type="button"
       className="assistant-link"
-      title="AI assistant"
+      title="AI assistant (M)"
+      aria-keyshortcuts="M"
       aria-label="AI assistant"
       onClick={onClick}
       onFocus={() => setFocus(true)}
@@ -52,6 +53,7 @@ export function AssistantButton({ onClick }: { onClick: () => void }) {
       {!reduced && (hover || focus) && <MovingBorder />}
       <i className="mark" aria-hidden />
       <span>AI assistant</span>
+      <kbd aria-hidden="true">M</kbd>
     </button>
   );
 }

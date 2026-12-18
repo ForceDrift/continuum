@@ -16,6 +16,14 @@ Open a project, research topic, or talk to write notes in Markdown. Your notes a
 
 University of Guelph students can [connect CourseLink](docs/courselink.md) to import deadlines and match in-person labs to their WebAdvisor timetable.
 
+## AI assistant
+
+In **Settings → Course agent & AI assistant**, choose a provider, enter a model ID that supports JSON responses and paste your API key. **Test connection** sends a short test without saving the key. **Save agent** shares the configuration with course outline analysis. The key stays in a private, unencrypted file under `.data/private` on your Mac.
+
+Open **AI assistant** to ask “What’s due this week?” or “Add a task to read the paper on Friday.” Select **Context** to limit lookups to one section. **Ask & create** can save entries directly. Choose **Ask only** for read-only chat. Select a linked entry to review or edit it.
+
+Your provider receives the message, up to six recent exchanges and relevant workspace details, including note excerpts when needed. A lookup can make two provider requests. API charges may apply. Chat history lasts until you reload the page. Saved entries remain in your workspace.
+
 ## Install on macOS
 
 Requires Apple silicon, Xcode Command Line Tools, and Node.js 24 at `/opt/homebrew/bin/node`.
