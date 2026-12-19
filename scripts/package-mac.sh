@@ -16,11 +16,16 @@ mv "$stage/$node/bin/node" "$bundle/Contents/MacOS/node"
 mv "$stage/$node/LICENSE" "$bundle/Contents/Resources/Node-LICENSE"
 
 # Next has already bundled the UI. Install only the server's runtime dependencies.
-cp package-lock.json "$stage/runtime/"
 node -e '
-  const {next, react, "react-dom": dom, zod} = require("./package.json").dependencies;
-  console.log(JSON.stringify({private: true, dependencies: {next, react, "react-dom": dom, zod}}));
-' > "$stage/runtime/package.json"
+  const {writeFileSync} = require("node:fs");
+  const lock = require("./package-lock.json");
+  const {name, version, dependencies} = lock.packages[""];
+  const {next, react, "react-dom": dom, zod} = dependencies;
+  const root = {name, version, dependencies: {next, react, "react-dom": dom, zod}};
+  lock.packages[""] = root;
+  writeFileSync(process.argv[1]+"/package.json", JSON.stringify({...root, private: true}));
+  writeFileSync(process.argv[1]+"/package-lock.json", JSON.stringify(lock));
+' "$stage/runtime"
 npm ci --prefix "$stage/runtime" --legacy-peer-deps --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
 rsync -a --exclude='*.map' --exclude='*.d.ts' --exclude='/.bin' \
   "$stage/runtime/node_modules" "$stage/runtime/package.json" "$server/"

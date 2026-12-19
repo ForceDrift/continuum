@@ -25,7 +25,7 @@ jobs:
           app="$RUNNER_TEMP/Continuum.app"
           hdiutil attach -readonly -nobrowse -mountpoint "$volume" dist/Continuum-Mac-arm64.dmg
           ditto "$volume/Continuum.app" "$app"
-          hdiutil detach "$volume"
+          hdiutil detach "$volume" || { sleep 5; hdiutil detach "$volume"; }
           codesign --verify --deep --strict "$app"
           cd "$RUNNER_TEMP"
           "$app/Contents/MacOS/Continuum" &
