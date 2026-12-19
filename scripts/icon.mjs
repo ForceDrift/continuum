@@ -2,6 +2,7 @@ import sharp from "sharp";
 import { launchCSS, launchLogo, launchScript } from "../lib/launch.mjs";
 import { themeCSS, themes } from "../lib/themes.ts";
 import { writeFile } from "node:fs/promises";
+const resources = process.argv[2] || "Continuum.app/Contents/Resources";
 function chunk(type, data) {
   const length = Buffer.alloc(4);
   length.writeUInt32BE(data.length + 8);
@@ -35,13 +36,13 @@ for (const [type, size] of Object.entries({
   parts.push(chunk(type, await sharp(icon).resize(size).png().toBuffer()));
 }
 await writeFile(
-  "Continuum.app/Contents/Resources/AppIcon.icns",
+  `${resources}/AppIcon.icns`,
   chunk("icns", Buffer.concat(parts)),
 );
 
 // This runs before the local Next server is available.
 await writeFile(
-  "Continuum.app/Contents/Resources/Launch.html",
+  `${resources}/Launch.html`,
   `<!doctype html><html lang="en" data-theme="Default">
   <head><meta charset="utf-8"><style>${themeCSS}${launchCSS}</style>
   <script>${launchScript(themes)}</script></head>

@@ -1,7 +1,8 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")/.."
-app=Continuum.app/Contents
+bundle=${1:-Continuum.app}
+app="$bundle/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
 cat > "$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -17,6 +18,6 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 PLIST
-node scripts/icon.mjs
-swiftc -module-cache-path "$TMPDIR/continuum-swift-cache" scripts/Desktop.swift -o "$app/MacOS/Continuum"
-codesign --force --sign - Continuum.app
+node scripts/icon.mjs "$app/Resources"
+swiftc -target arm64-apple-macosx13.5 -module-cache-path "$TMPDIR/continuum-swift-cache" scripts/Desktop.swift -o "$app/MacOS/Continuum"
+codesign --force --sign - "$bundle"

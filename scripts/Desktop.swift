@@ -1,7 +1,13 @@
 import Cocoa
 import WebKit
 class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate {
- let root = Bundle.main.bundleURL.deletingLastPathComponent()
+ let server = Bundle.main.url(forResource:"server",withExtension:nil)
+ let project = Bundle.main.bundleURL.deletingLastPathComponent()
+ lazy var storage: URL = {
+    if server == nil {return project}
+    let support = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
+    return support.appendingPathComponent("Continuum",isDirectory:true)
+ }()
  let address = URL(string: "http://127.0.0.1:3147")!
  let window = NSWindow(contentRect: NSRect(x:0,y:0,width:1350,height:860),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
  let web = WKWebView()
@@ -66,10 +72,20 @@ class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate {
           }
           if attempt==0 {
              let task=Process()
-             task.currentDirectoryURL=self.root
-             task.executableURL=URL(fileURLWithPath:"/opt/homebrew/bin/node")
+             task.currentDirectoryURL=self.server ?? self.project
+             if self.server != nil {
+                task.executableURL=Bundle.main.url(forAuxiliaryExecutable:"node")
+                var env=ProcessInfo.processInfo.environment
+                env["CONTINUUM_DATA"]=self.storage.appendingPathComponent(".data").path
+                env["NODE_ENV"]="production"
+                task.environment=env
+             } else {
+                task.executableURL=URL(fileURLWithPath:"/opt/homebrew/bin/node")
+             }
              task.arguments=["scripts/start.mjs"]
-             let log=self.root.appendingPathComponent(".server.log")
+             do {try FileManager.default.createDirectory(at:self.storage,withIntermediateDirectories:true)}
+             catch {self.failed();return}
+             let log=self.storage.appendingPathComponent(".server.log")
              FileManager.default.createFile(atPath:log.path,contents:nil)
              let handle=try? FileHandle(forWritingTo:log)
              task.standardOutput=handle
@@ -82,7 +98,8 @@ class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     }.resume()
  }
  func failed(){
-    web.loadHTMLString("<body style='font:16px system-ui;padding:48px'>Could not start Continuum. Check .server.log beside the app, then quit and reopen.</body>",baseURL:nil)
+    let log = server == nil ? ".server.log beside the app" : "~/Library/Application Support/Continuum/.server.log"
+    web.loadHTMLString("<body style='font:16px system-ui;padding:48px'>Could not start Continuum. Check \(log), then quit and reopen.</body>",baseURL:nil)
  }
  func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool{
    window.makeKeyAndOrderFront(nil)

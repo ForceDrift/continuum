@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "next dev -H 127.0.0.1 -p 3147",
     "build": "next build --webpack",
+    "package:mac": "npm run build && bash scripts/package-mac.sh",
     "package:win": "npm run build && electron-builder --win nsis --x64 --publish never",
     "start": "node scripts/start.mjs",
     "mcp": "node scripts/mcp.mjs",

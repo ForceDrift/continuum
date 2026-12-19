@@ -1,0 +1,62 @@
+name: Mac disk image
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --legacy-peer-deps
+      - run: npm run package:mac
+      - name: Check the Mac app outside the source tree
+        run: |
+          volume="$RUNNER_TEMP/volume"
+          app="$RUNNER_TEMP/Continuum.app"
+          hdiutil attach -readonly -nobrowse -mountpoint "$volume" dist/Continuum-Mac-arm64.dmg
+          ditto "$volume/Continuum.app" "$app"
+          hdiutil detach "$volume"
+          codesign --verify --deep --strict "$app"
+          cd "$RUNNER_TEMP"
+          "$app/Contents/MacOS/Continuum" &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          origin=http://127.0.0.1:3147
+          for i in {1..45}; do
+            if [[ "$(curl -fs "$origin/health")" == continuum-ready ]]; then break; fi
+            sleep 1
+          done
+          curl -fsS "$origin/api" -H "Origin: $origin" -H "Content-Type: application/json" \
+            -d '{"action":"read"}' | jq -e '.canSchedule and (.items | type == "array")'
+          test -f "$HOME/Library/Application Support/Continuum/.data/continuum.sqlite"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Continuum-Mac-arm64
+          path: dist/Continuum-Mac-arm64.dmg
+          if-no-files-found: error
+          compression-level: 0
+
+  attach:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: Continuum-Mac-arm64
+      - run: gh release upload "$TAG" Continuum-Mac-arm64.dmg --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
