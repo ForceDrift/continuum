@@ -5,7 +5,7 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 bundle="$stage/image/Continuum.app"
 server="$bundle/Contents/Resources/server"
-mkdir -p "$bundle/Contents/MacOS" "$server" "$stage/runtime" dist
+mkdir -p "$bundle/Contents/MacOS" "$server" dist
 
 # Bundle the official Node binary, independent of the builder's Homebrew libraries.
 node=node-v24.24.0-darwin-arm64
@@ -15,24 +15,24 @@ tar -xzf "$stage/node.tar.gz" -C "$stage" "$node/bin/node" "$node/LICENSE"
 mv "$stage/$node/bin/node" "$bundle/Contents/MacOS/node"
 mv "$stage/$node/LICENSE" "$bundle/Contents/Resources/Node-LICENSE"
 
-# Next has already bundled the UI. Install only the server's runtime dependencies.
+# Next bundles the UI. Copy the server's installed dependency tree from npm ci.
 node -e '
-  const {writeFileSync} = require("node:fs");
-  const lock = require("./package-lock.json");
-  const {name, version, dependencies} = lock.packages[""];
-  const {next, react, "react-dom": dom, zod} = dependencies;
-  const root = {name, version, dependencies: {next, react, "react-dom": dom, zod}};
-  lock.packages[""] = root;
-  writeFileSync(process.argv[1]+"/package.json", JSON.stringify({...root, private: true}));
-  writeFileSync(process.argv[1]+"/package-lock.json", JSON.stringify(lock));
-' "$stage/runtime"
-npm ci --prefix "$stage/runtime" --legacy-peer-deps --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
-rsync -a --exclude='*.map' --exclude='*.d.ts' --exclude='/.bin' \
-  "$stage/runtime/node_modules" "$stage/runtime/package.json" "$server/"
+  const {cpSync} = require("node:fs");
+  const {packages} = require("./package-lock.json");
+  const runtime = new Set(["next", "react", "react-dom", "zod"]);
+  for (const name of runtime) {
+    const path = "node_modules/" + name;
+    cpSync(path, process.argv[1] + "/" + path, {
+      recursive: true,
+      filter: file => !file.endsWith(".map") && !file.endsWith(".d.ts"),
+    });
+    for (const dep of Object.keys(packages[path].dependencies || {})) runtime.add(dep);
+  }
+' "$server"
 
 # Build traces can contain local workspace paths.
 rsync -aR --exclude='*.nft.json' --exclude='.DS_Store' --exclude='*.map' \
-  next.config.mjs app/launch.css public lib/*.mjs \
+  package.json next.config.mjs app/launch.css public lib/*.mjs \
   scripts/start.mjs scripts/course-sync.mjs scripts/course-pages.py \
   .next/BUILD_ID .next/*.json .next/server .next/static "$server/"
 bash scripts/desktop.sh "$bundle"
