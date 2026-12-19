@@ -52,7 +52,7 @@ Renaming or moving a tab keeps its files and saved views. A tab with items or sa
 
 ## AI assistant
 
-![Three Continuum assistant panels showing suggested prompts, an answer linked to research notes, and a new task created from a chat about a lab report.](docs/assistant.png)
+![Against a mountain sunrise, the AI assistant creates “Download the trail map” and the task appears at the top of today’s to-do list.](docs/assistant.png)
 
 In **Settings → Course agent & AI assistant**, choose a provider, enter a model ID that supports JSON responses and paste your API key. **Test connection** sends a short test without saving the key. **Save agent** shares the configuration with course outline analysis. The key stays in a private, unencrypted file under `.data/private` on your computer.
 
