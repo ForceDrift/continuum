@@ -1,0 +1,60 @@
+name: Windows installer
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --legacy-peer-deps
+      - run: npm run package:win
+      - name: Check the packaged desktop app
+        shell: pwsh
+        run: |
+          $app = Start-Process .\dist\win-unpacked\Continuum.exe -PassThru
+          try {
+            $origin = "http://127.0.0.1:3147"
+            for ($i = 0; $i -lt 45; $i++) {
+              if ($app.HasExited) { throw "Continuum exited during startup" }
+              try {
+                if ((Invoke-RestMethod "$origin/health" -TimeoutSec 2) -eq "continuum-ready") { break }
+              } catch {}
+              Start-Sleep -Seconds 1
+            }
+            $state = Invoke-RestMethod "$origin/api" -Method Post -Headers @{ Origin = $origin } -ContentType "application/json" -Body '{"action":"read"}'
+            if (!$state.calendarOnly -or $null -eq $state.items) { throw "Invalid Windows workspace" }
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Continuum-Windows-x64
+          path: dist/Continuum-Setup.exe
+          if-no-files-found: error
+          compression-level: 0
+
+  attach:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Continuum-Windows-x64
+      - run: gh release upload "$TAG" Continuum-Setup.exe --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}

@@ -1,5 +1,7 @@
 # CourseLink
 
+On Windows, open **Academics → Assignments → Connect CourseLink**. In CourseLink, select **Calendar → Subscribe → All Calendars and Tasks** and paste the private subscription link into Continuum. Calendar imports run daily while the app is open and catch up on launch. The Brightside and WebAdvisor steps below apply to macOS.
+
 In **Academics → Assignments → Connect CourseLink**, choose **Set up and sign in**. The first run uses Python 3 and Git to install [Brightside](https://github.com/hamza-paracha/brightside) and Chromium. Complete university sign-in and MFA. Use **Refresh course list** after changing enrolment or **Sign in again** if your session expires.
 
 ## Updates

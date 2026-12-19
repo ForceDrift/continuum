@@ -9,6 +9,7 @@ node_modules/
 
 # Generated desktop bundle, Next.js declarations and local scratch files
 /Continuum.app/
+/dist/
 /next-env.d.ts
 /useful.txt
 *.bundle

@@ -30,6 +30,7 @@ export type Assignment = {
 };
 export type CourseState = {
   canSchedule?: boolean;
+  calendarOnly?: boolean;
   background?: boolean;
   connected: boolean;
   courseSchedule?: { frequency: "daily"; enabled: boolean };
@@ -302,7 +303,7 @@ export function CourseAgent({
             Course analysis sends outline text, sections and lab times. Chat
             sends your recent messages and relevant entries or note excerpts.
             API charges may apply. The key stays in a private, unencrypted file
-            on this Mac.
+            on this computer.
           </small>
           <div className="actions">
             <Button disabled={busy || state.syncing}>Save agent</Button>
@@ -495,7 +496,7 @@ export function CourseSettings({
 }) {
   const [url, setURL] = useState(""),
     [replacing, replace] = useState(false);
-  const { connected, sync, bright, syncing } = state;
+  const { connected, sync, bright, syncing, calendarOnly } = state;
   busy = busy || !!syncing;
   return (
     <div className="integration">
@@ -519,13 +520,17 @@ export function CourseSettings({
                     : "Connecting…"}
         </span>
       </div>
-      <p>
-        Brightside opens a dedicated browser for Guelph sign-in and MFA. It
-        keeps your session locally and monitors current courses. Checking off
-        work only updates Continuum. Disconnecting stops imports but keeps the
-        Brightside session and downloaded files.
-      </p>
-      {!state.agent && (
+      {calendarOnly ? (
+        <p>On Windows, use a private CourseLink calendar to import deadlines.</p>
+      ) : (
+        <p>
+          Brightside opens a dedicated browser for Guelph sign-in and MFA. It
+          keeps your session locally and monitors current courses. Checking off
+          work only updates Continuum. Disconnecting stops imports but keeps the
+          Brightside session and downloaded files.
+        </p>
+      )}
+      {!calendarOnly && !state.agent && (
         <small>
           Add a course agent in Settings to include syllabus-only dates and
           repeating work.
@@ -679,7 +684,7 @@ export function CourseSettings({
           ))}
         </details>
       )}
-      {!bright && (
+      {!bright && !calendarOnly && (
         <>
           <p>
             First use installs Brightside and Chromium locally with Python 3 and
@@ -703,7 +708,7 @@ export function CourseSettings({
           </div>
         </>
       )}
-      {replacing && !bright && (
+      {(replacing || (calendarOnly && !connected)) && !bright && (
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -730,7 +735,7 @@ export function CourseSettings({
               CourseLink
             </External>
             , open Calendar → Subscribe → All Calendars and Tasks. Copy the
-            subscription link. It stays on this Mac.
+            subscription link. It stays on this computer.
           </small>
           <div className="actions">
             <Button disabled={busy || !url.trim()}>

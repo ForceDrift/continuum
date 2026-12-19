@@ -1,9 +1,12 @@
 {
   "name": "continuum",
+  "version": "1.0.0",
+  "description": "Local-first weekly planner and Markdown notebook",
   "private": true,
   "scripts": {
     "dev": "next dev -H 127.0.0.1 -p 3147",
     "build": "next build --webpack",
+    "package:win": "npm run build && electron-builder --win nsis --x64 --publish never",
     "start": "node scripts/start.mjs",
     "mcp": "node scripts/mcp.mjs",
     "test": "node --test tests/*.mjs"
@@ -35,6 +38,7 @@
     "@types/node": "^25",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "electron-builder": "26.18.0",
     "prettier": "^3",
     "tailwindcss": "^4",
     "typescript": "^5"

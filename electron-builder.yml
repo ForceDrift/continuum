@@ -1,0 +1,27 @@
+appId: local.continuum.desktop
+productName: Continuum
+electronVersion: 45.8.2
+extraMetadata:
+  main: scripts/windows.cjs
+# The child Node process needs a real working directory for Next and SQLite.
+asar: false
+npmRebuild: false
+files:
+  - scripts/windows.cjs
+  - scripts/start.mjs
+  - next.config.mjs
+  - lib/*.mjs
+  - app/launch.css
+  - public/**/*
+  - .next/BUILD_ID
+  - .next/*.json
+  - .next/server/**/*
+  - .next/static/**/*
+  - "!**/*.nft.json"
+  - "!**/*.map"
+  - "!node_modules/{@next/swc-*,@img,sharp}/**/*"
+win:
+  icon: public/icon512.png
+nsis:
+  artifactName: Continuum-Setup.exe
+  differentialPackage: false

@@ -2406,7 +2406,7 @@ export default function Workspace() {
                 />
                 <h3>Local storage</h3>
                 <p>
-                  Saved on this Mac in .data/continuum.sqlite. Disconnecting
+                  Saved on this computer in .data/continuum.sqlite. Disconnecting
                   keeps imported records.
                 </p>
                 {items.some((i) => i.sample) && (
