@@ -44,6 +44,8 @@ To back up your workspace, quit Continuum and copy the entire `.data` folder. If
 
 ## Customize tabs
 
+![The Trail walks tab and its editor, split diagonally across Gruvbox Light, Everforest Dark, and Default.](docs/customize-tabs.png)
+
 Use **+** beside **Workspace** to add a tab. Open **Customize tabs** with the sliders beside it to create groups, move or rename tabs, and choose which tabs and Home widgets to show. Select a name to edit its icon, accent and defaults.
 
 Choose a **Task list** for checklists, a **Pipeline** for cards you can drag between stages, a **Notebook** for linked Markdown files, a **Recurring tracker** for daily or weekly habits, or a **Schedule** for timed events. Dated entries appear in the to-do stack. Default fields apply to new entries.
