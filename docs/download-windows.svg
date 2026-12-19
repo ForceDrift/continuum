@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="280" height="64" viewBox="0 0 280 64" role="img" aria-label="Download for Windows, x64, EXE">
+  <rect x=".5" y=".5" width="279" height="63" rx="13" fill="#17181a" stroke="#42454a"/>
+  <path fill="white" d="M20 18h13v13H20zm15 0h13v13H35zM20 33h13v13H20zm15 0h13v13H35z"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif">
+    <text x="62" y="28" font-size="15" font-weight="bold" fill="white">Download for Windows</text>
+    <text x="62" y="46" font-size="12" fill="#bec2c8">64-bit (x64) · EXE</text>
+  </g>
+  <path d="M252 23v12m-5-5 5 5 5-5m-13 7v3h16v-3" stroke="#caffbf" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

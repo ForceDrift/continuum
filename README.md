@@ -8,15 +8,18 @@
   A local-first desktop app for planning your week and keeping notes on your work.
 </p>
 
-## Download
+<a name="download"></a>
+<p align="center">
+  <a href="https://github.com/ForceDrift/continuum/releases/latest/download/Continuum-Mac-arm64.dmg"><img src="docs/download-mac.svg" width="280" alt="Download for macOS (Apple silicon, DMG)"></a>
+  &nbsp;
+  <a href="https://github.com/ForceDrift/continuum/releases/latest/download/Continuum-Setup.exe"><img src="docs/download-windows.svg" width="280" alt="Download for Windows (x64, EXE)"></a>
+</p>
 
-**[Download Continuum for Windows (x64) ↓](https://github.com/ForceDrift/continuum/releases/latest/download/Continuum-Setup.exe)** · [Release notes](https://github.com/ForceDrift/continuum/releases/latest)
-
-Run `Continuum-Setup.exe`, then open **Continuum** from the Start menu. The installer includes Node.js. Windows may show an unknown publisher warning because the installer is unsigned.
-
-Continuum keeps your Windows workspace in `%APPDATA%\Continuum\.data`. To back it up, quit Continuum and copy that folder, including `notes` and `continuum.sqlite`.
-
-**macOS** — Follow the [Mac build instructions](#build-on-macos).
+<p align="center">
+  <a href="#installation">Installation</a> ·
+  <a href="https://github.com/ForceDrift/continuum/releases/latest">Release notes</a> ·
+  <a href="#build-from-source">Build from source</a>
+</p>
 
 ![Three angled Continuum dashboards in Default, Gruvbox Light, and Everforest Dark](docs/dashboard.png)
 
@@ -25,6 +28,19 @@ Continuum brings tasks, assignments, and recurring habits into one weekly checkl
 Open a project, research topic, or talk to write notes in Markdown. Your notes are saved as files on your computer, so you can also edit them in your favorite text editor.
 
 University of Guelph students can [connect CourseLink](docs/courselink.md) to import deadlines. Windows supports private calendar subscriptions. Brightside sign-in, WebAdvisor lab matching and sync while the app is closed are available on macOS.
+
+## Installation
+
+Both downloads include Node.js. No separate runtime or Git installation is required.
+
+| Platform | Install | Workspace folder |
+| --- | --- | --- |
+| macOS 13.5+ on Apple silicon | Open the DMG, drag **Continuum** to **Applications**, then launch it there. | `~/Library/Application Support/Continuum/.data` |
+| Windows x64 | Run **Continuum-Setup.exe**, then open **Continuum** from the Start menu. | `%APPDATA%\Continuum\.data` |
+
+The Mac app is ad hoc signed and hasn't been notarized by Apple. The Windows installer is unsigned. Your system may warn you or block the first launch.
+
+To back up your workspace, quit Continuum and copy the entire `.data` folder. If you previously ran Continuum from source, quit it and copy the project's `.data` folder to the location above before opening the installed app for the first time.
 
 ## Customize tabs
 
@@ -55,17 +71,19 @@ npm ci --legacy-peer-deps
 npm run package:win
 ```
 
-The shareable installer is `dist/Continuum-Setup.exe`. Local builds are unsigned by default. The **Windows installer** workflow also builds and tests the app on Windows. Run it manually for a build artifact, or publish a GitHub release to attach the installer to that release.
+The installer is `dist/Continuum-Setup.exe`.
 
-### Build on macOS
+### Package for macOS
 
-Requires Apple silicon, Xcode Command Line Tools, and Node.js 24 at `/opt/homebrew/bin/node`.
+On an Apple silicon Mac with Xcode Command Line Tools and Node.js 24 installed, run
 
 ```sh
 npm ci --legacy-peer-deps
-npm run build
-bash scripts/desktop.sh
-open Continuum.app
+npm run package:mac
 ```
 
-Keep `Continuum.app` in the project folder. Drag it to the Dock for quick access.
+The disk image is `dist/Continuum-Mac-arm64.dmg`.
+
+### GitHub releases
+
+The **Windows installer** and **Mac disk image** workflows build and launch each app on its target platform. Run either workflow manually for a build artifact. Publishing a GitHub release runs both workflows and attaches the downloads after their checks pass.
